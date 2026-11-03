@@ -1,0 +1,1093 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Rokid · 客服</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, "Microsoft YaHei", "PingFang SC", sans-serif;
+      background: #f4f6fa; min-height: 100vh; display: flex; flex-direction: column;
+    }
+    header {
+      background: #0f1b2d; color: #fff; padding: 14px 22px;
+      display: flex; align-items: center; justify-content: space-between;
+    }
+    header h1 { font-size: 16px; font-weight: 600; }
+    header .sub { font-size: 12px; color: #9aa5bd; margin-left: 10px; }
+    header .right { display: flex; gap: 10px; align-items: center; }
+    header a, header button {
+      background: transparent; border: 1px solid #5a6a8c; color: #cdd6e8;
+      padding: 6px 14px; border-radius: 6px; cursor: pointer; font-size: 13px;
+      text-decoration: none; display: inline-block;
+    }
+    header a:hover, header button:hover { background: #2a3550; }
+    main { flex: 1; padding: 22px; max-width: 900px; width: 100%; margin: 0 auto; }
+    .tabs { display: flex; gap: 8px; margin-bottom: 16px; }
+    .tab { padding: 8px 18px; border-radius: 8px 8px 0 0; border: 1px solid #e5e9f2;
+      background: #eef1f6; color: #5b6b8c; font-size: 14px; cursor: pointer; }
+    .tab.active { background: #fff; color: #0f1b2d; font-weight: 600; border-bottom: none; }
+    .panel { display: none; }
+    .panel.active { display: block; }
+    .form {
+      background: #fff; border: 1px solid #e5e9f2; border-radius: 10px;
+      padding: 20px; margin-bottom: 18px;
+    }
+    label { display: block; font-size: 13px; color: #4a5568; margin: 12px 0 6px; }
+    label:first-child { margin-top: 0; }
+    select, input, textarea {
+      width: 100%; padding: 10px 12px; border: 1px solid #d5dbe5; border-radius: 6px;
+      font-size: 14px; font-family: inherit;
+    }
+    select:focus, input:focus, textarea:focus { outline: none; border-color: #2563eb; }
+    #gen { width: 100%; margin-top: 18px; padding: 11px; border: none; border-radius: 6px;
+      background: #2563eb; color: #fff; font-size: 15px; cursor: pointer; }
+    #gen:hover { background: #1d4ed8; }
+    #gen:disabled { background: #a0b8e0; cursor: not-allowed; }
+    .card { background: #fff; border: 1px solid #e5e9f2; border-radius: 10px; padding: 20px; }
+    #result { display: none; }
+    .block-label { font-size: 12px; font-weight: 700; color: #2563eb; margin: 14px 0 6px;
+      display: flex; justify-content: space-between; align-items: center; }
+    .block-label:first-child { margin-top: 0; }
+    .text { font-size: 14px; line-height: 1.75; color: #2d3548; white-space: pre-wrap;
+      word-break: break-word; }
+    .text.zh { color: #4a5568; font-size: 13.5px; }
+    .tips { background: #fff7e6; border: 1px solid #f5d9a8; color: #9a6700; padding: 8px 12px;
+      border-radius: 6px; font-size: 13px; margin-top: 8px; }
+    .fallback { background: #eef4ff; border: 1px solid #c8dbf5; color: #2b5b9e; padding: 8px 12px;
+      border-radius: 6px; font-size: 13px; margin-bottom: 12px; }
+    .copy { background: #fff; border: 1px solid #2563eb; color: #2563eb; border-radius: 6px;
+      padding: 3px 12px; font-size: 12px; cursor: pointer; }
+    .copy:hover { background: #eef4ff; }
+    .src { margin-top: 14px; font-size: 12px; color: #8892a6; }
+    .src .tag { display: inline-block; background: #eef2fb; color: #5b6b8c; padding: 2px 8px;
+      border-radius: 4px; margin-right: 6px; }
+    .savebtn { background: #16a34a; color: #fff; border: none; border-radius: 6px;
+      padding: 6px 14px; font-size: 13px; cursor: pointer; }
+    .savebtn:hover { background: #15803d; }
+    .kb-empty { color: #8892a6; font-size: 13px; text-align: center; padding: 30px; }
+    .row { display: flex; gap: 14px; }
+    .row > div { flex: 1; }
+    .kb-item { border: 1px solid #e5e9f2; border-radius: 10px; background: #fff; padding: 16px 20px;
+      margin-bottom: 14px; }
+  </style>
+</head>
+<body>
+  <header>
+    <div><h1>Rokid · 客服<span class="sub">消费者客服 · 中/法/英三语 · 草稿需人工确认</span></h1></div>
+    <div class="right">
+      <a href="/">💬 工作答疑</a>
+      <a href="/script">🗣️ 达人话术</a>
+      <button id="reload">🔄 重载知识库</button>
+      <button id="logout">退出登录</button>
+    </div>
+  </header>
+  <main>
+    <div class="tabs">
+      <div class="tab active" data-t="gen">生成话术</div>
+      <div class="tab" data-t="chat">FAQ 答疑</div>
+      <div class="tab" data-t="customer">👤 客户跟进</div>
+      <div class="tab" data-t="lib">📚 话术库</div>
+    </div>
+
+    <!-- 消费者话术生成 -->
+    <div class="panel active" id="panel-gen">
+      <div class="form">
+        <label for="scenario">场景</label>
+        <select id="scenario"><option>加载中…</option></select>
+        <label for="country">客户国家</label>
+        <select id="country">
+          <option value="auto">自动判断（按顾客语言）</option>
+          <option value="fr">🇫🇷 法国</option>
+          <option value="gb">🇬🇧 英国</option>
+        </select>
+        <label for="extra">顾客问题（可粘贴顾客法文/英文原话，自动生成中文翻译）</label>
+        <textarea id="extra" rows="2" placeholder="如：Est-ce que ces lunettes corrigent la myopie ? ／ 支持多少度近视？"></textarea>
+        <button id="gen">生成客服话术</button>
+      </div>
+
+      <div class="card" id="result">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+          <span style="font-size:13px;font-weight:700;color:#0f1b2d;">生成结果</span>
+          <button id="saveScript" class="savebtn">💾 存为话术库</button>
+        </div>
+        <div class="fallback" id="fallback" style="display:none;">⚠️ 当前未配置 AI Key，展示的是「消费者话术」模板，可复制后微调。</div>
+        <div id="questionZhWrap" style="display:none;">
+          <div class="block-label">❓ 顾客问题中文翻译<button class="copy" data-copy="questionZh">📋 复制</button></div>
+          <div class="text zh" id="questionZh" style="background:#fff7ed;border-radius:6px;padding:10px 12px;color:#92400e;font-size:13px;"></div>
+        </div>
+        <div id="reasoningWrap" style="display:none;">
+          <div class="block-label">🧠 推理<button class="copy" data-copy="reasoning">📋 复制</button></div>
+          <div class="text" id="reasoning" style="background:#f7f9fc;border-radius:6px;padding:10px 12px;color:#5b6b8c;font-size:13px;"></div>
+        </div>
+        <div class="block-label">🇫🇷 法文<button class="copy" data-copy="french">📋 复制</button></div>
+        <div class="text" id="french"></div>
+        <div class="block-label">🇬🇧 英文<button class="copy" data-copy="english">📋 复制</button></div>
+        <div class="text" id="english"></div>
+        <div class="block-label">🇨🇳 中文对照<button class="copy" data-copy="chinese">📋 复制</button></div>
+        <div class="text zh" id="chinese"></div>
+        <div class="tips" id="tips" style="display:none;"></div>
+        <div class="src" id="sources"></div>
+      </div>
+    </div>
+
+    <!-- 消费者 FAQ 答疑 -->
+    <div class="panel" id="panel-chat">
+      <div class="form">
+        <label for="question">顾客问题（支持中/法/英，输出三语对照）</label>
+        <textarea id="question" rows="2" placeholder="如：Quelle est la durée de garantie ? ／ 支持多少度的近视矫正？"></textarea>
+        <label for="chatCountry">客户国家</label>
+        <select id="chatCountry" style="width:100%;padding:9px 12px;border:1px solid #d5dbe5;border-radius:6px;font-size:14px;color:#4a5568;">
+          <option value="auto">自动判断（按顾客语言）</option>
+          <option value="fr">🇫🇷 法国</option>
+          <option value="gb">🇬🇧 英国</option>
+        </select>
+        <button id="ask" style="width:100%;margin-top:14px;padding:11px;border:none;border-radius:6px;background:#2563eb;color:#fff;font-size:15px;cursor:pointer;">回答顾客</button>
+      </div>
+      <div class="card" id="chatResult" style="display:none;">
+        <div class="fallback" id="chatFallback" style="display:none;">⚠️ 当前未配置 AI Key，展示的是知识库原文片段。</div>
+        <div class="block-label">🇫🇷 法文<button class="copy" data-copy="cFrench">📋 复制</button></div>
+        <div class="text" id="cFrench"></div>
+        <div class="block-label">🇬🇧 英文<button class="copy" data-copy="cEnglish">📋 复制</button></div>
+        <div class="text" id="cEnglish"></div>
+        <div class="block-label">🇨🇳 中文对照<button class="copy" data-copy="cChinese">📋 复制</button></div>
+        <div class="text zh" id="cChinese"></div>
+        <div class="text" id="cPlain" style="display:none;"></div>
+        <div class="src" id="cSources"></div>
+      </div>
+    </div>
+
+    <!-- 客户跟进 -->
+    <div class="panel" id="panel-customer">
+      <div style="display:flex; gap:14px; align-items:flex-start;">
+        <div style="width:230px; flex-shrink:0;">
+          <button id="newCustomer" style="width:100%;padding:10px;border:none;border-radius:6px;background:#16a34a;color:#fff;font-size:14px;cursor:pointer;">➕ 新建客户</button>
+          <select id="custFilter" style="width:100%;margin-top:10px;padding:8px 10px;border:1px solid #d5dbe5;border-radius:6px;font-size:13px;color:#4a5568;">
+            <option value="">全部状态</option>
+            <option>未设置</option>
+            <option>待跟进</option>
+            <option>咨询中</option>
+            <option>已下单</option>
+            <option>已解决</option>
+            <option>已流失</option>
+          </select>
+          <button id="exportCustCsv" style="width:100%;margin-top:10px;padding:9px;border:1px solid #2563eb;background:#fff;color:#2563eb;border-radius:6px;font-size:14px;cursor:pointer;">📥 导出客户跟进表</button>
+          <div id="custList" style="margin-top:10px;"></div>
+        </div>
+        <div style="flex:1; min-width:0;">
+          <div class="card" id="custEmptyCard"><div class="kb-empty">← 左侧新建或选择一位客户，开始持续跟进</div></div>
+          <div class="card" id="custWork" style="display:none;">
+            <div id="custHeader" style="background:#0f1b2d;color:#fff;border-radius:8px;padding:14px 18px;margin-bottom:16px;display:flex;align-items:center;justify-content:space-between;gap:12px;">
+              <div style="min-width:0;">
+                <div style="font-size:12px;color:#9aa5bd;">🛍️ 正在为这位客户生成客服回复</div>
+                <div id="custHeaderName" style="font-size:24px;font-weight:700;margin-top:2px;word-break:break-all;">—</div>
+              </div>
+              <div id="custHeaderMeta" style="font-size:13px;color:#cdd6e8;text-align:right;flex-shrink:0;"></div>
+            </div>
+            <div class="form">
+              <div class="row">
+                <div>
+                  <label>客户名字 / 昵称</label>
+                  <input id="custName" type="text" placeholder="如：Pierre D.">
+                </div>
+                <div>
+                  <label>渠道</label>
+                  <input id="custChannel" type="text" placeholder="如 TikTok Shop / 官网 / 邮件">
+                </div>
+              </div>
+              <div class="row">
+                <div>
+                  <label>联系方式（可选）</label>
+                  <input id="custContact" type="text" placeholder="如 订单号 / 邮箱">
+                </div>
+                <div>
+                  <label>跟进状态</label>
+                  <select id="custStatus">
+                    <option value="">未设置</option>
+                    <option>待跟进</option>
+                    <option>咨询中</option>
+                    <option>已下单</option>
+                    <option>已解决</option>
+                    <option>已流失</option>
+                  </select>
+                </div>
+              </div>
+              <label>客户国家</label>
+              <select id="custCountry">
+                <option value="">未指定</option>
+                <option value="auto">自动判断（按语言）</option>
+                <option value="fr">🇫🇷 法国</option>
+                <option value="gb">🇬🇧 英国</option>
+              </select>
+              <label>备注（顾客画像 / 关注点）</label>
+              <textarea id="custNote" rows="2" placeholder="如：问配镜，近视 500 度，对价格敏感"></textarea>
+              <label>跟进人</label>
+              <input id="custOwner" type="text" placeholder="谁在跟进（留空自动记为当前登录人）">
+              <div style="display:flex;gap:10px;margin-top:14px;">
+                <button id="custSave" style="flex:1;padding:9px;border:none;border-radius:6px;background:#2563eb;color:#fff;font-size:14px;cursor:pointer;">保存客户信息</button>
+                <button id="custDelete" style="padding:9px 16px;border:1px solid #dc2626;background:#fff;color:#dc2626;border-radius:6px;font-size:14px;cursor:pointer;">删除客户</button>
+              </div>
+            </div>
+
+            <div class="form">
+              <label>场景</label>
+              <select id="custScenario"><option>加载中…</option></select>
+              <label>顾客本次问题 / 补充（可选）</label>
+              <textarea id="custExtra" rows="2" placeholder="如：问 500 度近视能不能配镜、保修多久"></textarea>
+              <button id="custGen" style="width:100%;margin-top:14px;padding:10px;border:none;border-radius:6px;background:#2563eb;color:#fff;font-size:15px;cursor:pointer;">为这位客户生成客服回复</button>
+            </div>
+
+            <div class="card" id="custResult" style="display:none;">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+                <span style="font-size:13px;font-weight:700;color:#0f1b2d;">生成结果</span>
+                <div style="display:flex;gap:8px;">
+                  <button id="custRegen" style="background:#fff;color:#2563eb;border:1px solid #2563eb;border-radius:6px;padding:6px 14px;font-size:13px;cursor:pointer;">🔄 重新生成</button>
+                  <button id="custSaveLib" style="background:#16a34a;color:#fff;border:none;border-radius:6px;padding:6px 14px;font-size:13px;cursor:pointer;">💾 存为话术库</button>
+                </div>
+              </div>
+              <div class="fallback" id="custFallback" style="display:none;">⚠️ 未配置 AI Key，展示「消费者话术」模板。</div>
+              <div id="custReasoningWrap" style="display:none;">
+                <div class="block-label">🧠 推理<button class="copy" data-copy="creasoning">📋 复制</button></div>
+                <div class="text" id="custReasoning" style="background:#f7f9fc;border-radius:6px;padding:10px 12px;color:#5b6b8c;font-size:13px;"></div>
+              </div>
+              <div class="block-label">🇫🇷 法文（可直接发送）<button class="copy" data-copy="cfr2">📋 复制</button></div>
+              <div class="text" id="custFrench"></div>
+              <div class="block-label">🇬🇧 英文<button class="copy" data-copy="cen2">📋 复制</button></div>
+              <div class="text" id="custEnglish"></div>
+              <div class="block-label">🇨🇳 中文对照<button class="copy" data-copy="cch2">📋 复制</button></div>
+              <div class="text zh" id="custChinese"></div>
+              <div class="tips" id="custTips" style="display:none;"></div>
+            </div>
+
+            <div class="card">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+                <h3 style="font-size:15px;color:#0f1b2d;">跟进历史</h3>
+                <button id="toggleCustAddHist" style="background:#fff;border:1px solid #2563eb;color:#2563eb;border-radius:6px;padding:5px 12px;font-size:13px;cursor:pointer;">➕ 添加记录</button>
+              </div>
+              <div id="custAddHistBody" style="display:none;border:1px dashed #d5dbe5;border-radius:8px;padding:14px;margin-bottom:14px;">
+                <label>场景</label>
+                <select id="custHistScenario"><option>加载中…</option></select>
+                <label>顾客问题（可选）</label>
+                <textarea id="custHistQuestion" rows="2" placeholder="顾客当时问了什么"></textarea>
+                <div style="display:flex;justify-content:space-between;align-items:center;margin:10px 0 6px;">
+                  <span style="font-size:13px;color:#4a5568;">法文</span>
+                  <button type="button" id="autoCustHistFr" style="background:#fff;border:1px solid #2563eb;color:#2563eb;border-radius:6px;padding:4px 10px;font-size:12px;cursor:pointer;">🇫🇷 自动补法语</button>
+                </div>
+                <textarea id="custHistFrench" rows="3"></textarea>
+                <div style="display:flex;justify-content:space-between;align-items:center;margin:10px 0 6px;">
+                  <span style="font-size:13px;color:#4a5568;">英文</span>
+                  <button type="button" id="autoCustHistEn" style="background:#fff;border:1px solid #2563eb;color:#2563eb;border-radius:6px;padding:4px 10px;font-size:12px;cursor:pointer;">🇬🇧 自动补英文</button>
+                </div>
+                <textarea id="custHistEnglish" rows="3"></textarea>
+                <div style="display:flex;justify-content:space-between;align-items:center;margin:10px 0 6px;">
+                  <span style="font-size:13px;color:#4a5568;">中文对照</span>
+                  <button type="button" id="autoCustHistZh" style="background:#fff;border:1px solid #2563eb;color:#2563eb;border-radius:6px;padding:4px 10px;font-size:12px;cursor:pointer;">🇨🇳 自动补中文</button>
+                </div>
+                <textarea id="custHistChinese" rows="3"></textarea>
+                <label>时间（可选，默认现在）</label>
+                <input id="custHistTime" type="text" placeholder="如 2026-10-31 15:30">
+                <button id="custHistSave" style="width:100%;margin-top:12px;padding:9px;border:none;border-radius:6px;background:#16a34a;color:#fff;font-size:14px;cursor:pointer;">保存到跟进记录</button>
+                <div id="custHistMsg" style="margin-top:8px;font-size:13px;min-height:18px;"></div>
+              </div>
+              <div id="custHistory"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 客服话术库 -->
+    <div class="panel" id="panel-lib">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+        <span style="font-size:14px;font-weight:700;color:#0f1b2d;">客服话术库（kb/消费者话术.md）</span>
+        <button id="newConsumerScript" style="background:#16a34a;color:#fff;border:none;border-radius:6px;padding:8px 16px;font-size:14px;cursor:pointer;">➕ 新建话术</button>
+      </div>
+      <div id="consumerLib"></div>
+    </div>
+  </main>
+
+  <!-- 三语保存弹窗（消费者话术专用，法/英/中三语） -->
+  <div id="saveModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:50;align-items:center;justify-content:center;">
+    <div style="background:#fff;border-radius:10px;width:600px;max-width:94vw;max-height:90vh;overflow:auto;padding:22px;">
+      <h3 style="margin-bottom:4px;">💾 存为消费者话术</h3>
+      <p style="font-size:12px;color:#8892a6;margin-bottom:14px;">保存到 kb/消费者话术.md；新场景名追加，同名场景会自动加序号（（2）（3））保留多条，不覆盖。</p>
+      <label for="svScenario" style="display:block;font-size:13px;color:#4a5568;margin:10px 0 6px;">场景（必填，从客服场景选择）</label>
+      <select id="svScenario" style="width:100%;padding:9px 12px;border:1px solid #d5dbe5;border-radius:6px;font-size:14px;">
+        <option value="__custom__">➕ 自定义新场景</option>
+      </select>
+      <input id="svName" type="text" placeholder="自定义场景名（如：发票咨询）" style="width:100%;margin-top:8px;padding:9px 12px;border:1px solid #d5dbe5;border-radius:6px;font-size:14px;display:none;">
+      <div style="margin:10px 0 6px;">
+        <button type="button" id="autoFillAll" style="width:100%;background:#eff6ff;border:1px dashed #2563eb;color:#2563eb;border-radius:6px;padding:8px 12px;font-size:13px;cursor:pointer;">🪄 一键自动补全三语（只需填一种语言）</button>
+      </div>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin:10px 0 6px;">
+        <label style="font-size:13px;color:#4a5568;margin:0;">法文</label>
+        <button type="button" id="autoFr" style="background:#fff;border:1px solid #2563eb;color:#2563eb;border-radius:6px;padding:4px 10px;font-size:12px;cursor:pointer;">🇫🇷 自动补法语</button>
+      </div>
+      <textarea id="svFrench" rows="3" style="width:100%;padding:9px 12px;border:1px solid #d5dbe5;border-radius:6px;font-size:14px;font-family:inherit;"></textarea>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin:10px 0 6px;">
+        <label style="font-size:13px;color:#4a5568;margin:0;">英文</label>
+        <button type="button" id="autoEn" style="background:#fff;border:1px solid #2563eb;color:#2563eb;border-radius:6px;padding:4px 10px;font-size:12px;cursor:pointer;">🇬🇧 自动补英文</button>
+      </div>
+      <textarea id="svEnglish" rows="3" style="width:100%;padding:9px 12px;border:1px solid #d5dbe5;border-radius:6px;font-size:14px;font-family:inherit;"></textarea>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin:10px 0 6px;">
+        <label style="font-size:13px;color:#4a5568;margin:0;">中文对照</label>
+        <button type="button" id="autoZh" style="background:#fff;border:1px solid #2563eb;color:#2563eb;border-radius:6px;padding:4px 10px;font-size:12px;cursor:pointer;">🇨🇳 自动补中文</button>
+      </div>
+      <textarea id="svChinese" rows="3" style="width:100%;padding:9px 12px;border:1px solid #d5dbe5;border-radius:6px;font-size:14px;font-family:inherit;"></textarea>
+      <label for="svTips" style="display:block;font-size:13px;color:#4a5568;margin:10px 0 6px;">使用提醒（可选）</label>
+      <textarea id="svTips" rows="2" style="width:100%;padding:9px 12px;border:1px solid #d5dbe5;border-radius:6px;font-size:14px;font-family:inherit;"></textarea>
+      <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:16px;">
+        <button id="svCancel" style="padding:9px 18px;border:1px solid #d5dbe5;background:#fff;color:#5b6b8c;border-radius:6px;font-size:14px;cursor:pointer;">取消</button>
+        <button id="svSave" style="padding:9px 18px;border:none;background:#16a34a;color:#fff;border-radius:6px;font-size:14px;cursor:pointer;">保存到话术库</button>
+      </div>
+      <div id="svMsg" style="margin-top:12px;font-size:13px;min-height:18px;"></div>
+    </div>
+  </div>
+
+  <script>
+    const genBtn = document.getElementById('gen');
+    const result = document.getElementById('result');
+    const fallbackEl = document.getElementById('fallback');
+    const frenchEl = document.getElementById('french');
+    const englishEl = document.getElementById('english');
+    const chineseEl = document.getElementById('chinese');
+    const tipsEl = document.getElementById('tips');
+    const sourcesEl = document.getElementById('sources');
+    const reasoningEl = document.getElementById('reasoning');
+    const questionZhWrap = document.getElementById('questionZhWrap');
+    const questionZhEl = document.getElementById('questionZh');
+    const scenarioSel = document.getElementById('scenario');
+    const countrySel = document.getElementById('country');
+
+    function escapeHtml(s) {
+      return (s == null ? '' : String(s)).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    }
+    function renderSources(sources) {
+      if (!sources || !sources.length) return '';
+      return '📎 来源：' + sources.map(s =>
+        '<span class="tag">' + escapeHtml(s.source) + ' · ' + escapeHtml(s.title) + '</span>'
+      ).join('');
+    }
+    async function copyText(text) {
+      try { await navigator.clipboard.writeText(text); return true; } catch (e) { return false; }
+    }
+
+    // tab 切换
+    document.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () => {
+      document.querySelectorAll('.tab').forEach(x => x.classList.remove('active'));
+      document.querySelectorAll('.panel').forEach(x => x.classList.remove('active'));
+      t.classList.add('active');
+      document.getElementById('panel-' + t.dataset.t).classList.add('active');
+      if (t.dataset.t === 'lib') loadConsumerLib();
+    }));
+
+    // 加载消费者场景下拉
+    async function loadScenarios() {
+      try {
+        const r = await fetch('/api/consumer_scenarios');
+        if (r.status === 401) { location.href = '/login'; return; }
+        const data = await r.json();
+        const opts = (data.scenarios || []).map(s =>
+          '<option>' + escapeHtml(s) + '</option>').join('') || '<option>（无场景）</option>';
+        scenarioSel.innerHTML = opts;
+        custScenario.innerHTML = opts;
+        custHistScenario.innerHTML = opts;
+      } catch (e) {
+        scenarioSel.innerHTML = '<option>加载失败</option>';
+      }
+    }
+
+    // 加载客服话术库
+    async function loadConsumerLib() {
+      const lib = document.getElementById('consumerLib');
+      try {
+        const r = await fetch('/api/consumer_templates');
+        if (r.status === 401) { location.href = '/login'; return; }
+        const data = await r.json();
+        const tpl = data.templates || {};
+        const keys = Object.keys(tpl).sort();
+        if (!keys.length) { lib.innerHTML = '<div class="kb-empty">客服话术库为空，点右上角「新建话术」，或在生成结果里点「存为话术库」。</div>'; return; }
+        lib.innerHTML = keys.map(k => {
+          const t = tpl[k];
+          const nm = escapeHtml(k);
+          return '<div class="kb-item">'
+            + '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">'
+            + '<h3>' + nm + '</h3>'
+            + '<div style="display:flex;gap:8px;">'
+            + '<button class="clib-edit" data-name="' + nm + '" style="background:#fff;border:1px solid #2563eb;color:#2563eb;border-radius:6px;padding:4px 10px;font-size:12px;cursor:pointer;">✏️ 编辑</button>'
+            + '<button class="clib-del" data-name="' + nm + '" style="background:#fff;border:1px solid #dc2626;color:#dc2626;border-radius:6px;padding:4px 10px;font-size:12px;cursor:pointer;">🗑️ 删除</button>'
+            + '</div></div>'
+            + '<div class="block-label">🇫🇷 法文<button class="copy" data-copy="' + nm + '|french">📋 复制</button></div>'
+            + '<div class="text">' + escapeHtml(t.french || '—') + '</div>'
+            + '<div class="block-label">🇬🇧 英文<button class="copy" data-copy="' + nm + '|english">📋 复制</button></div>'
+            + '<div class="text">' + escapeHtml(t.english || '—') + '</div>'
+            + '<div class="block-label">🇨🇳 中文对照<button class="copy" data-copy="' + nm + '|chinese">📋 复制</button></div>'
+            + '<div class="text zh">' + escapeHtml(t.chinese || '—') + '</div>'
+            + (t.tips ? '<div class="tips">💡 ' + escapeHtml(t.tips) + '</div>' : '')
+            + '</div>';
+        }).join('');
+      } catch (e) {
+        lib.innerHTML = '<div class="kb-empty">加载失败：' + escapeHtml(e.message) + '</div>';
+      }
+    }
+
+    async function generate() {
+      const scenario = scenarioSel.value;
+      const extra = document.getElementById('extra').value.trim();
+      if (!scenario || scenario === '加载中…') { alert('请选择场景'); return; }
+      genBtn.disabled = true;
+      genBtn.textContent = '正在生成…';
+      result.style.display = 'none';
+      try {
+        const r = await fetch('/api/consumer_script', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ scenario, question: extra, country: countrySel.value })
+        });
+        if (r.status === 401) { location.href = '/login'; return; }
+        const data = await r.json();
+        result.style.display = 'block';
+        fallbackEl.style.display = data.fallback ? 'block' : 'none';
+        if (data.ok || data.french) {
+          questionZhWrap.style.display = data.question_zh ? 'block' : 'none';
+          questionZhEl.textContent = data.question_zh || '';
+          reasoningEl.textContent = data.reasoning || '';
+          document.getElementById('reasoningWrap').style.display = data.reasoning ? 'block' : 'none';
+          frenchEl.textContent = data.french || '';
+          englishEl.textContent = data.english || '';
+          chineseEl.textContent = data.chinese || '';
+          tipsEl.style.display = data.tips ? 'block' : 'none';
+          tipsEl.textContent = '💡 ' + (data.tips || '');
+          sourcesEl.innerHTML = renderSources(data.sources);
+        } else {
+          questionZhWrap.style.display = 'none';
+          document.getElementById('reasoningWrap').style.display = 'none';
+          frenchEl.textContent = '⚠️ ' + (data.error || '生成失败');
+          englishEl.textContent = '';
+          chineseEl.textContent = '';
+          tipsEl.style.display = 'none';
+          sourcesEl.innerHTML = renderSources(data.sources);
+        }
+      } catch (e) {
+        result.style.display = 'block';
+        fallbackEl.style.display = 'none';
+        frenchEl.textContent = '⚠️ 网络错误：' + e.message;
+        englishEl.textContent = '';
+        chineseEl.textContent = '';
+        tipsEl.style.display = 'none';
+        sourcesEl.innerHTML = '';
+      } finally {
+        genBtn.disabled = false;
+        genBtn.textContent = '生成客服话术';
+      }
+    }
+
+    // ---- FAQ 答疑 ----
+    const chatResult = document.getElementById('chatResult');
+    const chatFallback = document.getElementById('chatFallback');
+    const cFrench = document.getElementById('cFrench');
+    const cEnglish = document.getElementById('cEnglish');
+    const cChinese = document.getElementById('cChinese');
+    const cPlain = document.getElementById('cPlain');
+    const cSources = document.getElementById('cSources');
+    const chatCountrySel = document.getElementById('chatCountry');
+
+    async function ask() {
+      const q = document.getElementById('question').value.trim();
+      if (!q) return;
+      const btn = document.getElementById('ask');
+      btn.disabled = true; btn.textContent = '正在回答…';
+      chatResult.style.display = 'none';
+      try {
+        const r = await fetch('/api/consumer_chat', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ question: q, country: chatCountrySel.value })
+        });
+        if (r.status === 401) { location.href = '/login'; return; }
+        const data = await r.json();
+        chatResult.style.display = 'block';
+        chatFallback.style.display = 'none';
+        cPlain.style.display = 'none';
+        cFrench.textContent = ''; cEnglish.textContent = ''; cChinese.textContent = '';
+        if (data.ok) {
+          if (data.french || data.english || data.chinese) {
+            cFrench.textContent = data.french || '';
+            cEnglish.textContent = data.english || '';
+            cChinese.textContent = data.chinese || '';
+          } else if (data.answer) {
+            cPlain.style.display = 'block';
+            cPlain.textContent = data.answer;
+          } else {
+            cPlain.style.display = 'block';
+            cPlain.textContent = '暂无答案。';
+          }
+          cSources.innerHTML = renderSources(data.sources);
+        } else {
+          cPlain.style.display = 'block';
+          cPlain.textContent = '⚠️ ' + (data.error || '出错');
+          cSources.innerHTML = renderSources(data.sources);
+        }
+      } catch (e) {
+        chatResult.style.display = 'block';
+        chatFallback.style.display = 'none';
+        cPlain.style.display = 'block';
+        cPlain.textContent = '⚠️ 网络错误：' + e.message;
+      } finally {
+        btn.disabled = false; btn.textContent = '回答顾客';
+      }
+    }
+
+    // ---- copy 按钮 ----
+    document.addEventListener('click', async (e) => {
+      const cp = e.target.closest('.copy');
+      if (!cp) return;
+      const key = cp.dataset.copy;
+      const map = {
+        reasoning: reasoningEl.textContent,
+        questionZh: questionZhEl.textContent,
+        french: frenchEl.textContent,
+        english: englishEl.textContent,
+        chinese: chineseEl.textContent,
+        cFrench: cFrench.textContent,
+        cEnglish: cEnglish.textContent,
+        cChinese: cChinese.textContent,
+        creasoning: custReasoning.textContent,
+        cfr2: custFrenchEl.textContent,
+        cen2: custEnglishEl.textContent,
+        cch2: custChineseEl.textContent
+      };
+      let text = map[key] || '';
+      if (!text && key.includes('|')) {
+        const [k, field] = key.split('|');
+        const tpl = (await fetch('/api/consumer_templates').then(r => r.json())).templates || {};
+        const t = tpl[k] || {};
+        text = t[field] || '';
+      }
+      if (await copyText(text)) {
+        cp.textContent = '✅ 已复制';
+        setTimeout(() => { cp.textContent = '📋 复制'; }, 1500);
+      }
+    });
+
+    // ---- 三语保存弹窗 ----
+    const saveModal = document.getElementById('saveModal');
+    const svName = document.getElementById('svName');
+    const svScenario = document.getElementById('svScenario');
+    const svFrench = document.getElementById('svFrench');
+    const svEnglish = document.getElementById('svEnglish');
+    const svChinese = document.getElementById('svChinese');
+    const svTips = document.getElementById('svTips');
+    const svMsg = document.getElementById('svMsg');
+    let svOverwrite = false;
+
+    function closeSave() { saveModal.style.display = 'none'; }
+
+    async function translate(text, target) {
+      const r = await fetch('/api/translate', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: text, target: target })
+      });
+      const d = await r.json();
+      return d.ok ? d.translated : null;
+    }
+
+    async function autoFill(target) {
+      // fr/en 从中文翻译；zh 从法文或英文翻译
+      const src = (target === 'zh' ? (svFrench.value.trim() || svEnglish.value.trim()) : svChinese.value.trim());
+      if (!src) { svMsg.textContent = target === 'zh' ? '请先填「法文」或「英文」' : '请先填「中文对照」'; return; }
+      svMsg.textContent = '翻译中…';
+      const t = await translate(src, target);
+      if (t != null) {
+        if (target === 'fr') svFrench.value = t;
+        else if (target === 'en') svEnglish.value = t;
+        else svChinese.value = t;
+        svMsg.textContent = '✅ 已自动补齐';
+      } else {
+        svMsg.textContent = '❌ 翻译失败';
+      }
+    }
+
+    // 一键补全三语：以中文为枢纽，缺哪边补哪边
+    async function autoFillAll() {
+      const fr = svFrench.value.trim();
+      const en = svEnglish.value.trim();
+      const zh = svChinese.value.trim();
+      if (!fr && !en && !zh) { svMsg.textContent = '请至少填一种语言（建议先填中文对照）'; return false; }
+      svMsg.textContent = '自动补全三语中…';
+      let baseZh = zh;
+      // 1. 确保有中文作枢纽
+      if (!baseZh && fr) {
+        baseZh = await translate(fr, 'zh');
+        if (!baseZh) { svMsg.textContent = '❌ 从法文补中文失败'; return false; }
+        svChinese.value = baseZh;
+      }
+      if (!baseZh && en) {
+        baseZh = await translate(en, 'zh');
+        if (!baseZh) { svMsg.textContent = '❌ 从英文补中文失败'; return false; }
+        svChinese.value = baseZh;
+      }
+      if (!baseZh) { svMsg.textContent = '❌ 请先填中文对照'; return false; }
+      // 2. 中文 → 法文、英文
+      if (!fr) {
+        const t = await translate(baseZh, 'fr');
+        if (!t) { svMsg.textContent = '❌ 补法语失败'; return false; }
+        svFrench.value = t;
+      }
+      if (!en) {
+        const t = await translate(baseZh, 'en');
+        if (!t) { svMsg.textContent = '❌ 补英文失败'; return false; }
+        svEnglish.value = t;
+      }
+      svMsg.textContent = '✅ 已自动补全三语';
+      return true;
+    }
+
+    document.getElementById('autoFr').addEventListener('click', () => autoFill('fr'));
+    document.getElementById('autoEn').addEventListener('click', () => autoFill('en'));
+    document.getElementById('autoZh').addEventListener('click', () => autoFill('zh'));
+    document.getElementById('autoFillAll').addEventListener('click', () => autoFillAll());
+    svScenario.addEventListener('change', () => {
+      const isCustom = svScenario.value === '__custom__';
+      svName.style.display = isCustom ? 'block' : 'none';
+      if (isCustom) svName.focus();
+    });
+    document.getElementById('svCancel').addEventListener('click', closeSave);
+    saveModal.addEventListener('click', e => { if (e.target === saveModal) closeSave(); });
+    document.getElementById('svSave').addEventListener('click', async () => {
+      const selScenario = svScenario.value;
+      const name = (selScenario === '__custom__' ? svName.value.trim() : selScenario);
+      if (!name) { svMsg.textContent = '请选择或填写场景名'; return; }
+      if (!svFrench.value.trim() && !svEnglish.value.trim() && !svChinese.value.trim()) {
+        svMsg.textContent = '法文/英文/中文至少填一项'; return;
+      }
+      // 三语不全时自动补全缺失语言
+      if (!svFrench.value.trim() || !svEnglish.value.trim() || !svChinese.value.trim()) {
+        const ok = await autoFillAll();
+        if (!ok) return;
+      }
+      const r = await fetch('/api/save_consumer_script', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, french: svFrench.value, english: svEnglish.value, chinese: svChinese.value, tips: svTips.value, overwrite: svOverwrite })
+      });
+      const data = await r.json();
+      if (data.ok) {
+        svMsg.textContent = '✅ 已保存为「' + (data.saved_name || name) + '」（共 ' + data.scenarios + ' 个场景）';
+        setTimeout(() => { closeSave(); loadScenarios(); loadConsumerLib(); }, 800);
+      } else {
+        svMsg.textContent = '❌ ' + (data.error || '保存失败');
+      }
+    });
+
+    async function openSave(prefill, overwrite) {
+      svFrench.value = prefill.french || '';
+      svEnglish.value = prefill.english || '';
+      svChinese.value = prefill.chinese || '';
+      svTips.value = prefill.tips || '';
+      svOverwrite = !!overwrite;
+      svMsg.textContent = '';
+      saveModal.style.display = 'flex';
+      const name = prefill.name || '';
+      try {
+        const r = await fetch('/api/consumer_scenarios');
+        const data = await r.json();
+        const list = data.scenarios || [];
+        svScenario.innerHTML = list.map(s => '<option>' + escapeHtml(s) + '</option>').join('')
+          + '<option value="__custom__">➕ 自定义新场景</option>';
+        if (name && list.includes(name)) {
+          svScenario.value = name;
+          svName.value = '';
+          svName.style.display = 'none';
+        } else {
+          svScenario.value = '__custom__';
+          svName.value = name;
+          svName.style.display = 'block';
+          svName.focus();
+        }
+      } catch (e) {
+        svScenario.innerHTML = '<option value="__custom__">➕ 自定义新场景</option>';
+        svScenario.value = '__custom__';
+        svName.value = name;
+        svName.style.display = 'block';
+        svName.focus();
+      }
+    }
+
+    // 话术库：编辑 / 删除 / 新建
+    document.getElementById('consumerLib').addEventListener('click', async (e) => {
+      const ed = e.target.closest('.clib-edit');
+      const del = e.target.closest('.clib-del');
+      if (ed) {
+        const name = ed.dataset.name;
+        const tpl = (await fetch('/api/consumer_templates').then(r => r.json())).templates || {};
+        const t = tpl[name] || {};
+        openSave({ name, french: t.french || '', english: t.english || '', chinese: t.chinese || '', tips: t.tips || '' }, true);
+      } else if (del) {
+        const name = del.dataset.name;
+        if (!confirm('确定删除「' + name + '」这条客服话术吗？')) return;
+        const r = await fetch('/api/delete_consumer_script', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name })
+        });
+        const d = await r.json();
+        if (d.ok) { await loadConsumerLib(); await loadScenarios(); }
+        else { alert('删除失败：' + (d.error || '未知错误')); }
+      }
+    });
+    document.getElementById('newConsumerScript').addEventListener('click', () => openSave({}, false));
+
+    document.getElementById('saveScript').addEventListener('click', () => {
+      openSave({
+        name: scenarioSel.value,
+        french: frenchEl.textContent,
+        english: englishEl.textContent,
+        chinese: chineseEl.textContent,
+        tips: (tipsEl.textContent || '').replace(/^💡\s*/, '')
+      });
+    });
+
+    genBtn.addEventListener('click', generate);
+    document.getElementById('ask').addEventListener('click', ask);
+    document.getElementById('question').addEventListener('keydown', e => {
+      if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); ask(); }
+    });
+    document.getElementById('reload').addEventListener('click', async () => {
+      await fetch('/api/reload', { method: 'POST' });
+      await loadScenarios();
+      alert('知识库已重载');
+    });
+    document.getElementById('logout').addEventListener('click', async () => {
+      await fetch('/api/logout', { method: 'POST' });
+      location.href = '/login';
+    });
+
+    // ---- 客户跟进 ----
+    const custListEl = document.getElementById('custList');
+    const custWorkEl = document.getElementById('custWork');
+    const custEmptyCard = document.getElementById('custEmptyCard');
+    const custName = document.getElementById('custName');
+    const custChannel = document.getElementById('custChannel');
+    const custContact = document.getElementById('custContact');
+    const custStatus = document.getElementById('custStatus');
+    const custNote = document.getElementById('custNote');
+    const custOwner = document.getElementById('custOwner');
+    const custCountry = document.getElementById('custCountry');
+    const custScenario = document.getElementById('custScenario');
+    const custExtra = document.getElementById('custExtra');
+    const custGenBtn = document.getElementById('custGen');
+    const custResult = document.getElementById('custResult');
+    const custFallback = document.getElementById('custFallback');
+    const custReasoning = document.getElementById('custReasoning');
+    const custFrenchEl = document.getElementById('custFrench');
+    const custEnglishEl = document.getElementById('custEnglish');
+    const custChineseEl = document.getElementById('custChinese');
+    const custTips = document.getElementById('custTips');
+    const custHistory = document.getElementById('custHistory');
+    let custList = [];
+    let curCust = null;
+
+    function custById(id) { return custList.find(x => x.id === id) || null; }
+
+    function custStatusStyle(s) {
+      const map = {
+        '待跟进': 'background:#eef2fb;color:#2b5b9e;',
+        '咨询中': 'background:#fff7e6;color:#9a6700;',
+        '已下单': 'background:#f3e8ff;color:#6d28d9;',
+        '已解决': 'background:#eefaf1;color:#15803d;',
+        '已流失': 'background:#fdecea;color:#b91c1c;'
+      };
+      return 'font-size:11px;padding:2px 8px;border-radius:10px;' + (map[s] || 'background:#f1f2f5;color:#8892a6;');
+    }
+
+    function renderCustList() {
+      const f = document.getElementById('custFilter').value;
+      const list = custList.filter(it => {
+        if (f === '') return true;
+        if (f === '未设置') return !it.status;
+        return it.status === f;
+      });
+      if (!list.length) { custListEl.innerHTML = '<div class="kb-empty">' + (f === '' ? '暂无客户，点上方「新建客户」' : '该状态下暂无客户') + '。</div>'; return; }
+      custListEl.innerHTML = list.map(it => {
+        const active = curCust && curCust.id === it.id;
+        return '<div class="cust-item" data-id="' + it.id + '" style="padding:9px 12px;border:1px solid ' + (active ? '#2563eb' : '#e5e9f2') + ';border-radius:8px;margin-bottom:8px;cursor:pointer;background:' + (active ? '#eef4ff' : '#fff') + ';">'
+          + '<div style="display:flex;justify-content:space-between;align-items:center;">'
+          + '<span style="font-size:14px;font-weight:600;color:#0f1b2d;">' + escapeHtml(it.name) + '</span>'
+          + '<span style="' + custStatusStyle(it.status) + '">' + escapeHtml(it.status || '未设置') + '</span>'
+          + '</div>'
+          + '<div style="font-size:12px;color:#8892a6;margin-top:2px;">' + escapeHtml(it.channel || '—') + (it.contact ? ' · ' + escapeHtml(it.contact) : '') + ' · ' + (it.history ? it.history.length : 0) + ' 条记录</div>'
+          + (it.owner ? '<div style="font-size:11px;color:#a0a9bb;margin-top:2px;">👤 跟进人：' + escapeHtml(it.owner) + '</div>' : '')
+          + '</div>';
+      }).join('');
+    }
+
+    function customerProfile() {
+      const parts = [];
+      if (custName.value.trim()) parts.push('客户：' + custName.value.trim());
+      if (custChannel.value.trim()) parts.push('渠道：' + custChannel.value.trim());
+      if (custStatus.value) parts.push('状态：' + custStatus.value);
+      if (custNote.value.trim()) parts.push('备注：' + custNote.value.trim());
+      return parts.join('；');
+    }
+
+    function renderCustWorkspace() {
+      if (!curCust) { custWorkEl.style.display = 'none'; custEmptyCard.style.display = 'block'; return; }
+      custEmptyCard.style.display = 'none';
+      custWorkEl.style.display = 'block';
+      document.getElementById('custHeaderName').textContent = curCust.name || '未命名客户';
+      const metaParts = [];
+      if (curCust.channel) metaParts.push(curCust.channel);
+      if (curCust.contact) metaParts.push(curCust.contact);
+      if (curCust.status) metaParts.push(curCust.status);
+      if (curCust.owner) metaParts.push('跟进人 ' + curCust.owner);
+      document.getElementById('custHeaderMeta').textContent = metaParts.join(' · ');
+      custName.value = curCust.name || '';
+      custChannel.value = curCust.channel || '';
+      custContact.value = curCust.contact || '';
+      custStatus.value = curCust.status || '';
+      custNote.value = curCust.note || '';
+      custOwner.value = curCust.owner || '';
+      custCountry.value = curCust.country || '';
+      renderCustHistory();
+    }
+
+    function renderCustHistory() {
+      const hist = (curCust && curCust.history) || [];
+      if (!hist.length) { custHistory.innerHTML = '<div class="kb-empty">还没有跟进记录，生成一次客服回复会自动记在这里。</div>'; return; }
+      custHistory.innerHTML = hist.slice().reverse().map((h, i) => {
+        const idx = hist.length - 1 - i;
+        const missing = (!h.french || !h.english || !h.chinese) && (h.french || h.english || h.chinese);
+        return '<div class="kb-item">'
+          + '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">'
+          + '<strong style="font-size:13px;color:#0f1b2d;">' + escapeHtml(h.scenario) + '</strong>'
+          + '<span style="font-size:11px;color:#8892a6;">' + escapeHtml(h.time || '') + '</span></div>'
+          + (h.question ? '<div style="font-size:12px;color:#8892a6;margin-bottom:6px;">❓ ' + escapeHtml(h.question) + '</div>' : '')
+          + '<div style="font-size:12px;font-weight:700;color:#2563eb;margin:8px 0 4px;">🇫🇷 法文</div>'
+          + '<div class="text">' + escapeHtml(h.french || '—') + '</div>'
+          + '<div style="font-size:12px;font-weight:700;color:#2563eb;margin:8px 0 4px;">🇬🇧 英文</div>'
+          + '<div class="text">' + escapeHtml(h.english || '—') + '</div>'
+          + '<div style="font-size:12px;font-weight:700;color:#2563eb;margin:8px 0 4px;">🇨🇳 中文对照</div>'
+          + '<div class="text zh">' + escapeHtml(h.chinese || '—') + '</div>'
+          + (h.tips ? '<div class="tips">💡 ' + escapeHtml(h.tips) + '</div>' : '')
+          + '<div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;">'
+          + '<button class="chcopy" data-idx="' + idx + '" data-kind="french" style="background:#fff;border:1px solid #d5dbe5;color:#5b6b8c;border-radius:6px;padding:3px 10px;font-size:12px;cursor:pointer;">📋 法文</button>'
+          + '<button class="chcopy" data-idx="' + idx + '" data-kind="english" style="background:#fff;border:1px solid #d5dbe5;color:#5b6b8c;border-radius:6px;padding:3px 10px;font-size:12px;cursor:pointer;">📋 英文</button>'
+          + '<button class="chcopy" data-idx="' + idx + '" data-kind="chinese" style="background:#fff;border:1px solid #d5dbe5;color:#5b6b8c;border-radius:6px;padding:3px 10px;font-size:12px;cursor:pointer;">📋 中文</button>'
+          + '<button class="chsave" data-idx="' + idx + '" style="background:#fff;border:1px solid #2563eb;color:#2563eb;border-radius:6px;padding:3px 10px;font-size:12px;cursor:pointer;">💾 存为话术库</button>'
+          + (missing ? '<button class="chfill" data-idx="' + idx + '" style="background:#fff;border:1px solid #d97706;color:#d97706;border-radius:6px;padding:3px 10px;font-size:12px;cursor:pointer;">🔤 补全三语</button>' : '')
+          + '<button class="chdel" data-idx="' + idx + '" style="background:#fff;border:1px solid #dc2626;color:#dc2626;border-radius:6px;padding:3px 10px;font-size:12px;cursor:pointer;">🗑️</button>'
+          + '</div></div>';
+      }).join('');
+    }
+
+    async function loadCustomers() {
+      try {
+        const r = await fetch('/api/customers');
+        if (r.status === 401) { location.href = '/login'; return; }
+        const data = await r.json();
+        custList = data.customers || [];
+        if (curCust) curCust = custById(curCust.id);
+        renderCustList();
+        renderCustWorkspace();
+      } catch (e) {
+        custListEl.innerHTML = '<div class="kb-empty">加载失败：' + escapeHtml(e.message) + '</div>';
+      }
+    }
+
+    function selectCust(id) {
+      curCust = custById(id);
+      renderCustList();
+      renderCustWorkspace();
+      custResult.style.display = 'none';
+    }
+
+    document.getElementById('newCustomer').addEventListener('click', () => {
+      curCust = null;
+      renderCustList();
+      custEmptyCard.style.display = 'none';
+      custWorkEl.style.display = 'block';
+      document.getElementById('custHeaderName').textContent = '➕ 新建客户';
+      document.getElementById('custHeaderMeta').textContent = '';
+      custName.value = ''; custChannel.value = ''; custContact.value = ''; custStatus.value = ''; custNote.value = ''; custOwner.value = ''; custCountry.value = '';
+      custResult.style.display = 'none';
+      renderCustHistory();
+    });
+
+    custListEl.addEventListener('click', (e) => {
+      const item = e.target.closest('.cust-item');
+      if (item) selectCust(item.dataset.id);
+    });
+
+    document.getElementById('custFilter').addEventListener('change', renderCustList);
+    document.getElementById('exportCustCsv').addEventListener('click', () => {
+      window.location.href = '/api/export_customers';
+    });
+
+    document.getElementById('custSave').addEventListener('click', async () => {
+      const r = await fetch('/api/customer_save', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: curCust ? curCust.id : '', name: custName.value, channel: custChannel.value, contact: custContact.value, status: custStatus.value, note: custNote.value, owner: custOwner.value, country: custCountry.value })
+      });
+      const d = await r.json();
+      if (d.ok) {
+        custList = d.customers || [];
+        curCust = curCust ? custById(curCust.id) : (custList[custList.length - 1] || null);
+        renderCustList(); renderCustWorkspace();
+      } else { alert(d.error || '保存失败'); }
+    });
+
+    document.getElementById('custDelete').addEventListener('click', async () => {
+      if (!curCust) return;
+      if (!confirm('确定删除客户「' + curCust.name + '」及其全部跟进记录吗？')) return;
+      const r = await fetch('/api/customer_delete', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: curCust.id })
+      });
+      const d = await r.json();
+      if (d.ok) { custList = d.customers || []; curCust = null; renderCustList(); renderCustWorkspace(); custEmptyCard.style.display = 'block'; }
+    });
+
+    async function doCustGen(replaceLast) {
+      if (!curCust) { alert('请先保存客户信息（点「保存客户信息」）'); return; }
+      const scenario = custScenario.value;
+      if (!scenario || scenario === '加载中…') { alert('请选择场景'); return; }
+      if (replaceLast && curCust.history && curCust.history.length) {
+        await fetch('/api/customer_history_del', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id: curCust.id, index: curCust.history.length - 1 })
+        });
+        const g = await fetch('/api/customers');
+        const gd = await g.json();
+        custList = gd.customers || []; curCust = custById(curCust.id); renderCustList(); renderCustWorkspace();
+      }
+      custGenBtn.disabled = true; custGenBtn.textContent = '正在生成…';
+      custResult.style.display = 'none';
+      try {
+        const extra = custExtra.value.trim();
+        const r = await fetch('/api/consumer_script', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ scenario, extra, customer: customerProfile(), history: (curCust.history || []), country: custCountry.value })
+        });
+        if (r.status === 401) { location.href = '/login'; return; }
+        const data = await r.json();
+        custResult.style.display = 'block';
+        custFallback.style.display = data.fallback ? 'block' : 'none';
+        custReasoning.textContent = data.reasoning || '';
+        document.getElementById('custReasoningWrap').style.display = data.reasoning ? 'block' : 'none';
+        custFrenchEl.textContent = data.french || '';
+        custEnglishEl.textContent = data.english || '';
+        custChineseEl.textContent = data.chinese || '';
+        custTips.style.display = data.tips ? 'block' : 'none';
+        custTips.textContent = data.tips ? ('💡 ' + data.tips) : '';
+        if (data.french || data.english || data.chinese) {
+          const h = await fetch('/api/customer_history', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id: curCust.id, scenario, question: extra, french: data.french, english: data.english, chinese: data.chinese, tips: data.tips })
+          });
+          const hd = await h.json();
+          if (hd.ok) { custList = hd.customers || []; curCust = custById(curCust.id); renderCustList(); renderCustWorkspace(); }
+        }
+      } catch (e) {
+        custResult.style.display = 'block';
+        custFallback.style.display = 'none';
+        custFrenchEl.textContent = '⚠️ 网络错误：' + e.message;
+        custEnglishEl.textContent = '';
+        custChineseEl.textContent = '';
+      } finally {
+        custGenBtn.disabled = false; custGenBtn.textContent = '为这位客户生成客服回复';
+      }
+    }
+
+    document.getElementById('custGen').addEventListener('click', () => doCustGen(false));
+    document.getElementById('custRegen').addEventListener('click', () => doCustGen(true));
+
+    document.getElementById('custSaveLib').addEventListener('click', () => {
+      openSave({ name: custScenario.value, french: custFrenchEl.textContent, english: custEnglishEl.textContent, chinese: custChineseEl.textContent, tips: (custTips.textContent || '').replace(/^💡\s*/, '') });
+    });
+
+    custHistory.addEventListener('click', async (e) => {
+      const cp = e.target.closest('.chcopy');
+      const sv = e.target.closest('.chsave');
+      const dl = e.target.closest('.chdel');
+      const fl = e.target.closest('.chfill');
+      const h = (curCust && curCust.history && (cp || sv || dl)) ? curCust.history[(cp || sv || dl).dataset.idx] : null;
+      if (cp && h) {
+        const text = h[cp.dataset.kind] || '';
+        await copyText(text);
+        cp.textContent = '✅'; setTimeout(() => { cp.textContent = '📋 ' + ({french:'法文',english:'英文',chinese:'中文'}[cp.dataset.kind] || ''); }, 1500);
+      } else if (sv && h) {
+        openSave({ name: h.scenario || '', french: h.french || '', english: h.english || '', chinese: h.chinese || '', tips: h.tips || '' });
+      } else if (dl && h) {
+        if (!confirm('删除这条跟进记录？')) return;
+        const r = await fetch('/api/customer_history_del', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id: curCust.id, index: parseInt(dl.dataset.idx) })
+        });
+        const d = await r.json();
+        if (d.ok) { custList = d.customers || []; curCust = custById(curCust.id); renderCustList(); renderCustWorkspace(); }
+      } else if (fl) {
+        const r = await fetch('/api/customer_history_fill', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id: curCust.id, index: parseInt(fl.dataset.idx) })
+        });
+        const d = await r.json();
+        if (d.ok) { custList = d.customers || []; curCust = custById(curCust.id); renderCustList(); renderCustWorkspace(); }
+        else { alert(d.error || '补全失败'); }
+      }
+    });
+
+    // ---- 客户添加记录 ----
+    const custHistScenario = document.getElementById('custHistScenario');
+    const custHistQuestion = document.getElementById('custHistQuestion');
+    const custHistFrench = document.getElementById('custHistFrench');
+    const custHistEnglish = document.getElementById('custHistEnglish');
+    const custHistChinese = document.getElementById('custHistChinese');
+    const custHistTime = document.getElementById('custHistTime');
+    const custHistMsg = document.getElementById('custHistMsg');
+
+    document.getElementById('toggleCustAddHist').addEventListener('click', () => {
+      const b = document.getElementById('custAddHistBody');
+      b.style.display = b.style.display === 'none' ? 'block' : 'none';
+    });
+
+    async function autoCustFill(target) {
+      const src = (target === 'zh' ? custHistFrench.value.trim() : custHistChinese.value.trim());
+      if (!src) { custHistMsg.textContent = target === 'zh' ? '请先填「法文」' : '请先填「中文对照」'; return; }
+      custHistMsg.textContent = '翻译中…';
+      const r = await fetch('/api/translate', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: src, target: target })
+      });
+      const d = await r.json();
+      if (d.ok) {
+        if (target === 'fr') custHistFrench.value = d.translated;
+        else if (target === 'en') custHistEnglish.value = d.translated;
+        else custHistChinese.value = d.translated;
+        custHistMsg.textContent = '✅ 已自动补齐';
+      } else { custHistMsg.textContent = '❌ ' + (d.error || '翻译失败'); }
+    }
+    document.getElementById('autoCustHistFr').addEventListener('click', () => autoCustFill('fr'));
+    document.getElementById('autoCustHistEn').addEventListener('click', () => autoCustFill('en'));
+    document.getElementById('autoCustHistZh').addEventListener('click', () => autoCustFill('zh'));
+
+    document.getElementById('custHistSave').addEventListener('click', async () => {
+      if (!curCust) { custHistMsg.textContent = '请先保存客户信息'; return; }
+      const scenario = custHistScenario.value;
+      if (!scenario || scenario === '加载中…') { custHistMsg.textContent = '请选择场景'; return; }
+      if (!custHistFrench.value.trim() && !custHistEnglish.value.trim() && !custHistChinese.value.trim()) { custHistMsg.textContent = '法文/英文/中文至少填一项'; return; }
+      const r = await fetch('/api/customer_history', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: curCust.id, scenario, question: custHistQuestion.value, french: custHistFrench.value, english: custHistEnglish.value, chinese: custHistChinese.value, tips: '', time: custHistTime.value })
+      });
+      const d = await r.json();
+      if (d.ok) {
+        custList = d.customers || []; curCust = custById(curCust.id);
+        renderCustList(); renderCustWorkspace();
+        custHistQuestion.value = ''; custHistFrench.value = ''; custHistEnglish.value = ''; custHistChinese.value = ''; custHistTime.value = '';
+        custHistMsg.textContent = '✅ 已保存到跟进记录';
+      } else { custHistMsg.textContent = '❌ ' + (d.error || '保存失败'); }
+    });
+
+    loadScenarios();
+    loadCustomers();
+  </script>
+</body>
+</html>

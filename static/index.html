@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Rokid · 工作答疑</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, "Microsoft YaHei", "PingFang SC", sans-serif;
+      background: #f4f6fa; height: 100vh; display: flex; flex-direction: column;
+    }
+    header {
+      background: #0f1b2d; color: #fff; padding: 14px 22px;
+      display: flex; align-items: center; justify-content: space-between;
+    }
+    header h1 { font-size: 16px; font-weight: 600; }
+    header .sub { font-size: 12px; color: #9aa5bd; margin-left: 10px; }
+    header .right { display: flex; gap: 10px; align-items: center; }
+    header a, header button {
+      background: transparent; border: 1px solid #5a6a8c; color: #cdd6e8;
+      padding: 6px 14px; border-radius: 6px; cursor: pointer; font-size: 13px;
+      text-decoration: none; display: inline-block;
+    }
+    header a:hover, header button:hover { background: #2a3550; }
+    #chat { flex: 1; overflow-y: auto; padding: 22px; max-width: 900px; width: 100%; margin: 0 auto; }
+    .msg { margin-bottom: 18px; display: flex; }
+    .msg.user { justify-content: flex-end; }
+    .bubble {
+      max-width: 78%; padding: 12px 16px; border-radius: 10px; line-height: 1.65;
+      font-size: 14px; white-space: pre-wrap; word-break: break-word;
+    }
+    .msg.user .bubble { background: #2563eb; color: #fff; border-bottom-right-radius: 2px; }
+    .msg.bot .bubble { background: #fff; color: #2d3548; border: 1px solid #e5e9f2; border-bottom-left-radius: 2px; }
+    .src { margin-top: 10px; font-size: 12px; color: #8892a6; }
+    .src .tag { display: inline-block; background: #eef2fb; color: #5b6b8c; padding: 2px 8px;
+      border-radius: 4px; margin-right: 6px; }
+    .typing { color: #8892a6; font-size: 13px; }
+    .feedback { margin-top: 8px; display: flex; gap: 8px; }
+    .fb { background: #fff; border: 1px solid #d5dbe5; color: #5b6b8c; padding: 3px 10px;
+      border-radius: 14px; font-size: 12px; cursor: pointer; }
+    .fb:hover { border-color: #2563eb; color: #2563eb; }
+    .fbdone { font-size: 12px; color: #8892a6; }
+    .save2lib { margin-top: 8px; background: #fff; border: 1px solid #16a34a; color: #16a34a;
+      padding: 3px 10px; border-radius: 14px; font-size: 12px; cursor: pointer; }
+    .save2lib:hover { background: #eefaf1; }
+    footer { border-top: 1px solid #e5e9f2; background: #fff; padding: 14px 22px; }
+    .inputbar { display: flex; gap: 10px; max-width: 900px; margin: 0 auto; }
+    #question { flex: 1; padding: 11px 14px; border: 1px solid #d5dbe5; border-radius: 8px;
+      font-size: 14px; font-family: inherit; }
+    #question:focus { outline: none; border-color: #2563eb; }
+    #send { background: #2563eb; color: #fff; border: none; border-radius: 8px;
+      padding: 0 22px; font-size: 14px; cursor: pointer; }
+    #send:hover { background: #1d4ed8; }
+  </style>
+</head>
+<body>
+  <header>
+    <div><h1>Rokid · 工作答疑<span class="sub">内部工作台 · 基于知识库原文回答</span></h1></div>
+    <div class="right">
+      <a href="/support">🛍️ 客服</a>
+      <a href="/script">🗣️ 话术生成</a>
+      <button id="logout">退出登录</button>
+    </div>
+  </header>
+  <div id="chat"></div>
+  <footer>
+    <div class="inputbar">
+      <input id="question" type="text" placeholder="例：先买后返怎么跟达人解释？佣金口径是多少？" />
+      <button id="send">发送</button>
+    </div>
+  </footer>
+  <script src="/save-modal.js"></script>
+  <script>
+    const chat = document.getElementById('chat');
+    const question = document.getElementById('question');
+    const send = document.getElementById('send');
+    const answerMap = {};
+
+    function addMsg(role, html) {
+      const div = document.createElement('div');
+      div.className = 'msg ' + (role === 'user' ? 'user' : 'bot');
+      div.innerHTML = '<div class="bubble">' + html + '</div>';
+      chat.appendChild(div);
+      chat.scrollTop = chat.scrollHeight;
+      return div;
+    }
+    function escapeHtml(s) {
+      return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    }
+    function renderSources(sources) {
+      if (!sources || !sources.length) return '';
+      const tags = sources.map(s =>
+        '<span class="tag">' + escapeHtml(s.source) + ' · ' + escapeHtml(s.title) + '</span>'
+      ).join('');
+      return '<div class="src">📎 来源：' + tags + '</div>';
+    }
+    function renderFeedback(qid) {
+      if (!qid) return '';
+      return '<div class="feedback" data-qid="' + qid + '">'
+        + '<button class="fb" data-r="up">👍 有用</button>'
+        + '<button class="fb" data-r="down">👎 答错</button></div>';
+    }
+    async function sendFeedback(qid, rating, note) {
+      try {
+        await fetch('/api/feedback', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ qid, rating, note })
+        });
+      } catch (e) {}
+    }
+
+    addMsg('bot', '你好，我是 Rokid 法国达人合作工作助手。请描述你的问题，我会基于知识库原文回答并标注来源。');
+
+    async function ask() {
+      const q = question.value.trim();
+      if (!q) return;
+      question.value = '';
+      addMsg('user', escapeHtml(q));
+      const typing = addMsg('bot', '<span class="typing">正在检索并生成…</span>');
+      try {
+        const r = await fetch('/api/chat', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ question: q })
+        });
+        if (r.status === 401) { location.href = '/login'; return; }
+        const data = await r.json();
+        if (data.ok) answerMap[data.qid] = data.answer;
+        typing.querySelector('.bubble').innerHTML =
+          (data.ok ? escapeHtml(data.answer) : '⚠️ ' + escapeHtml(data.error || '出错'))
+          + renderSources(data.sources)
+          + renderFeedback(data.qid)
+          + '<button class="save2lib" data-qid="' + data.qid + '">💾 存为话术库</button>';
+        chat.scrollTop = chat.scrollHeight;
+      } catch (e) {
+        typing.querySelector('.bubble').innerHTML = '⚠️ 网络错误：' + escapeHtml(e.message);
+      }
+    }
+
+    chat.addEventListener('click', async (e) => {
+      const btn = e.target.closest('.fb');
+      if (!btn) return;
+      const fb = btn.closest('.feedback');
+      const qid = fb.dataset.qid;
+      const rating = btn.dataset.r;
+      let note = '';
+      if (rating === 'down') {
+        note = prompt('哪里答错了？可补充说明（帮助改进）', '') || '';
+      }
+      await sendFeedback(qid, rating, note);
+      fb.innerHTML = '<span class="fbdone">已反馈 ✓</span>';
+    });
+
+    send.addEventListener('click', ask);
+    question.addEventListener('keydown', e => { if (e.key === 'Enter') ask(); });
+    document.getElementById('logout').addEventListener('click', async () => {
+      await fetch('/api/logout', { method: 'POST' });
+      location.href = '/login';
+    });
+
+    // ---- 存为话术库（公共弹窗见 /save-modal.js）----
+    chat.addEventListener('click', (e) => {
+      const btn = e.target.closest('.save2lib');
+      if (!btn) return;
+      SaveModal.open({ name: '', chinese: answerMap[btn.dataset.qid] || '', french: '', tips: '' });
+    });
+  </script>
+</body>
+</html>

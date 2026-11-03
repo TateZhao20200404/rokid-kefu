@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>登录 · Rokid 法国达人客服</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, "Microsoft YaHei", "PingFang SC", sans-serif;
+      background: linear-gradient(135deg, #0f1b2d 0%, #16324a 100%);
+      min-height: 100vh; display: flex; align-items: center; justify-content: center;
+    }
+    .card {
+      background: #fff; padding: 40px 36px; border-radius: 12px; width: 360px;
+      box-shadow: 0 20px 50px rgba(0,0,0,.35);
+    }
+    .card h1 { font-size: 20px; color: #0f1b2d; margin-bottom: 6px; }
+    .card p { color: #8892a6; font-size: 13px; margin-bottom: 24px; }
+    label { display: block; font-size: 13px; color: #4a5568; margin: 14px 0 6px; }
+    input {
+      width: 100%; padding: 10px 12px; border: 1px solid #d5dbe5; border-radius: 6px;
+      font-size: 14px;
+    }
+    input:focus { outline: none; border-color: #2563eb; }
+    button {
+      width: 100%; margin-top: 24px; padding: 11px; border: none; border-radius: 6px;
+      background: #2563eb; color: #fff; font-size: 15px; cursor: pointer;
+    }
+    button:hover { background: #1d4ed8; }
+    .err { color: #d33; font-size: 13px; margin-top: 12px; min-height: 18px; }
+    .hint { margin-top: 18px; font-size: 12px; color: #a0a8b8; text-align: center; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>Rokid · 法国达人客服</h1>
+    <p>内部工作台 · 答疑 + 话术生成</p>
+    <label for="username">账号</label>
+    <input id="username" type="text" autocomplete="username" placeholder="请输入账号">
+    <label for="password">密码</label>
+    <input id="password" type="password" autocomplete="current-password" placeholder="请输入密码">
+    <button id="loginBtn">登录</button>
+    <div class="err" id="err"></div>
+    <div class="hint">账号密码见项目 .env 配置</div>
+  </div>
+  <script>
+    const errEl = document.getElementById('err');
+    async function doLogin() {
+      errEl.textContent = '';
+      const username = document.getElementById('username').value.trim();
+      const password = document.getElementById('password').value;
+      if (!username || !password) { errEl.textContent = '请输入账号和密码'; return; }
+      try {
+        const r = await fetch('/api/login', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ username, password })
+        });
+        const data = await r.json();
+        if (data.ok) { location.href = '/'; }
+        else { errEl.textContent = data.error || '登录失败'; }
+      } catch (e) { errEl.textContent = '网络错误：' + e.message; }
+    }
+    document.getElementById('loginBtn').addEventListener('click', doLogin);
+    document.getElementById('password').addEventListener('keydown', e => { if (e.key === 'Enter') doLogin(); });
+  </script>
+</body>
+</html>

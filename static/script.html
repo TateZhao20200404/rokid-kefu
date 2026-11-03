@@ -1,0 +1,894 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Rokid · 话术生成</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, "Microsoft YaHei", "PingFang SC", sans-serif;
+      background: #f4f6fa; min-height: 100vh; display: flex; flex-direction: column;
+    }
+    header {
+      background: #0f1b2d; color: #fff; padding: 14px 22px;
+      display: flex; align-items: center; justify-content: space-between;
+    }
+    header h1 { font-size: 16px; font-weight: 600; }
+    header .sub { font-size: 12px; color: #9aa5bd; margin-left: 10px; }
+    header .right { display: flex; gap: 10px; align-items: center; }
+    header a, header button {
+      background: transparent; border: 1px solid #5a6a8c; color: #cdd6e8;
+      padding: 6px 14px; border-radius: 6px; cursor: pointer; font-size: 13px;
+      text-decoration: none; display: inline-block;
+    }
+    header a:hover, header button:hover { background: #2a3550; }
+    main { flex: 1; padding: 22px; max-width: 900px; width: 100%; margin: 0 auto; }
+    .tabs { display: flex; gap: 8px; margin-bottom: 16px; }
+    .tab { padding: 8px 18px; border-radius: 8px 8px 0 0; border: 1px solid #e5e9f2;
+      background: #eef1f6; color: #5b6b8c; font-size: 14px; cursor: pointer; }
+    .tab.active { background: #fff; color: #0f1b2d; font-weight: 600; border-bottom: none; }
+    .panel { display: none; }
+    .panel.active { display: block; }
+    .form {
+      background: #fff; border: 1px solid #e5e9f2; border-radius: 10px;
+      padding: 20px; margin-bottom: 18px;
+    }
+    .row { display: flex; gap: 14px; }
+    .row > div { flex: 1; }
+    label { display: block; font-size: 13px; color: #4a5568; margin: 12px 0 6px; }
+    label:first-child { margin-top: 0; }
+    select, input, textarea {
+      width: 100%; padding: 10px 12px; border: 1px solid #d5dbe5; border-radius: 6px;
+      font-size: 14px; font-family: inherit;
+    }
+    select:focus, input:focus, textarea:focus { outline: none; border-color: #2563eb; }
+    #gen { width: 100%; margin-top: 18px; padding: 11px; border: none; border-radius: 6px;
+      background: #2563eb; color: #fff; font-size: 15px; cursor: pointer; }
+    #gen:hover { background: #1d4ed8; }
+    #gen:disabled { background: #a0b8e0; cursor: not-allowed; }
+    .card { background: #fff; border: 1px solid #e5e9f2; border-radius: 10px; padding: 20px; }
+    #result { display: none; }
+    .block-label { font-size: 12px; font-weight: 700; color: #2563eb; margin: 14px 0 6px;
+      display: flex; justify-content: space-between; align-items: center; }
+    .block-label:first-child { margin-top: 0; }
+    .text { font-size: 14px; line-height: 1.75; color: #2d3548; white-space: pre-wrap;
+      word-break: break-word; }
+    .text.zh { color: #4a5568; font-size: 13.5px; }
+    .tips { background: #fff7e6; border: 1px solid #f5d9a8; color: #9a6700; padding: 8px 12px;
+      border-radius: 6px; font-size: 13px; margin-top: 8px; }
+    .fallback { background: #eef4ff; border: 1px solid #c8dbf5; color: #2b5b9e; padding: 8px 12px;
+      border-radius: 6px; font-size: 13px; margin-bottom: 12px; }
+    .copy { background: #fff; border: 1px solid #2563eb; color: #2563eb; border-radius: 6px;
+      padding: 3px 12px; font-size: 12px; cursor: pointer; }
+    .copy:hover { background: #eef4ff; }
+    .src { margin-top: 14px; font-size: 12px; color: #8892a6; }
+    .src .tag { display: inline-block; background: #eef2fb; color: #5b6b8c; padding: 2px 8px;
+      border-radius: 4px; margin-right: 6px; }
+    #feedback { margin-top: 12px; display: flex; gap: 8px; }
+    .fb { background: #fff; border: 1px solid #d5dbe5; color: #5b6b8c; padding: 3px 10px;
+      border-radius: 14px; font-size: 12px; cursor: pointer; }
+    .fb:hover { border-color: #2563eb; color: #2563eb; }
+    .fbdone { font-size: 12px; color: #8892a6; }
+    .kb-item { border: 1px solid #e5e9f2; border-radius: 10px; background: #fff; padding: 16px 20px;
+      margin-bottom: 14px; }
+    .kb-item h3 { font-size: 15px; color: #0f1b2d; margin-bottom: 4px; }
+    .kb-empty { color: #8892a6; font-size: 13px; text-align: center; padding: 30px; }
+  </style>
+</head>
+<body>
+  <header>
+    <div><h1>Rokid · 话术生成<span class="sub">内部原型 · 草稿需人工确认，无直发</span></h1></div>
+    <div class="right">
+      <a href="/">💬 返回答疑</a>
+      <a href="/support">🛍️ 客服</a>
+      <button id="reload">🔄 重载知识库</button>
+      <button id="logout">退出登录</button>
+    </div>
+  </header>
+  <main>
+    <div class="tabs">
+      <div class="tab active" data-t="gen">生成话术</div>
+      <div class="tab" data-t="influencer">👤 达人跟进</div>
+      <div class="tab" data-t="lib">话术库</div>
+    </div>
+
+    <!-- 生成话术 -->
+    <div class="panel active" id="panel-gen">
+      <div class="form">
+        <label for="scenario">场景</label>
+        <select id="scenario"><option>加载中…</option></select>
+        <div class="row">
+          <div>
+            <label for="name">达人名字（可选）</label>
+            <input id="name" type="text" placeholder="如：planetemarssseille">
+          </div>
+          <div>
+            <label for="rating">评级</label>
+            <select id="rating">
+              <option value="">未评级</option>
+              <option>A</option>
+              <option>B</option>
+              <option>C</option>
+              <option>待核实</option>
+            </select>
+          </div>
+        </div>
+        <label for="extra">补充说明（可选，个性化切入点/异议原话等）</label>
+        <textarea id="extra" rows="2" placeholder="如：达人做3C开箱、粉丝2万、对价格敏感…"></textarea>
+        <button id="gen">生成话术草稿</button>
+      </div>
+
+      <div class="card" id="result">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+          <span style="font-size:13px;font-weight:700;color:#0f1b2d;">生成结果</span>
+          <button id="saveScript" style="background:#16a34a;color:#fff;border:none;border-radius:6px;padding:6px 14px;font-size:13px;cursor:pointer;">💾 存为话术库</button>
+        </div>
+        <div class="fallback" id="fallback" style="display:none;">⚠️ 当前未配置 AI Key，展示的是「话术手册」模板（占位符已替换），可复制后微调。</div>
+        <div id="reasoningWrap" style="display:none;">
+          <div class="block-label">🧠 推理<button class="copy" data-copy="reasoning">📋 复制</button></div>
+          <div class="text" id="reasoning" style="background:#f7f9fc;border-radius:6px;padding:10px 12px;color:#5b6b8c;font-size:13px;"></div>
+        </div>
+        <div class="block-label">🇫🇷 法文（可直接发送）<button class="copy" data-copy="french">📋 复制</button></div>
+        <div class="text" id="french"></div>
+        <div class="block-label">🇬🇧 英文<button class="copy" data-copy="english">📋 复制</button></div>
+        <div class="text" id="english"></div>
+        <div class="block-label">🇨🇳 中文对照<button class="copy" data-copy="chinese">📋 复制</button></div>
+        <div class="text zh" id="chinese"></div>
+        <div class="tips" id="tips" style="display:none;"></div>
+        <div class="src" id="sources"></div>
+        <div id="feedback"></div>
+      </div>
+    </div>
+
+    <!-- 达人跟进 -->
+    <div class="panel" id="panel-influencer">
+      <div style="display:flex; gap:14px; align-items:flex-start;">
+        <div style="width:240px; flex-shrink:0;">
+          <button id="newInfluencer" style="width:100%;padding:10px;border:none;border-radius:6px;background:#16a34a;color:#fff;font-size:14px;cursor:pointer;">➕ 新建达人</button>
+          <select id="inflFilter" style="width:100%;margin-top:10px;padding:8px 10px;border:1px solid #d5dbe5;border-radius:6px;font-size:13px;color:#4a5568;">
+            <option value="">全部状态</option>
+            <option>未设置</option>
+            <option>待首联</option>
+            <option>已兴趣</option>
+            <option>谈判中</option>
+            <option>已合作</option>
+            <option>已拒绝</option>
+          </select>
+          <button id="exportCsv" style="width:100%;margin-top:10px;padding:9px;border:1px solid #2563eb;background:#fff;color:#2563eb;border-radius:6px;font-size:14px;cursor:pointer;">📥 导出达人跟进表</button>
+          <div id="inflList" style="margin-top:10px;"></div>
+        </div>
+        <div style="flex:1; min-width:0;">
+          <div class="card" id="inflEmptyCard"><div class="kb-empty">← 左侧新建或选择一位达人，开始持续跟进</div></div>
+          <div class="card" id="inflWork" style="display:none;">
+            <div id="inflHeader" style="background:#0f1b2d;color:#fff;border-radius:8px;padding:14px 18px;margin-bottom:16px;display:flex;align-items:center;justify-content:space-between;gap:12px;">
+              <div style="min-width:0;">
+                <div style="font-size:12px;color:#9aa5bd;">👤 正在为这位达人生成话术</div>
+                <div id="inflHeaderName" style="font-size:24px;font-weight:700;margin-top:2px;word-break:break-all;">—</div>
+              </div>
+              <div id="inflHeaderMeta" style="font-size:13px;color:#cdd6e8;text-align:right;flex-shrink:0;"></div>
+            </div>
+            <div class="form">
+              <div class="row">
+                <div>
+                  <label>达人名字</label>
+                  <input id="inflName" type="text" placeholder="如：planetemarssseille">
+                </div>
+                <div>
+                  <label>平台</label>
+                  <input id="inflPlatform" type="text" placeholder="如 TikTok / Instagram">
+                </div>
+              </div>
+              <div class="row">
+                <div>
+                  <label>粉丝数</label>
+                  <input id="inflFollowers" type="text" placeholder="如 20k / 2万">
+                </div>
+                <div>
+                  <label>评级</label>
+                  <select id="inflRating"><option value="">未评级</option><option>A</option><option>B</option><option>C</option><option>待核实</option></select>
+                </div>
+              </div>
+              <label>跟进状态</label>
+              <select id="inflStatus">
+                <option value="">未设置</option>
+                <option>待首联</option>
+                <option>已兴趣</option>
+                <option>谈判中</option>
+                <option>已合作</option>
+                <option>已拒绝</option>
+              </select>
+              <label>备注（垂直领域 / 切入点）</label>
+              <textarea id="inflNote" rows="2" placeholder="如：3C开箱，对价格敏感"></textarea>
+              <label>跟进人</label>
+              <input id="inflOwner" type="text" placeholder="谁在跟进（留空自动记为当前登录人）">
+              <div style="display:flex;gap:10px;margin-top:14px;">
+                <button id="inflSave" style="flex:1;padding:9px;border:none;border-radius:6px;background:#2563eb;color:#fff;font-size:14px;cursor:pointer;">保存达人信息</button>
+                <button id="inflDelete" style="padding:9px 16px;border:1px solid #dc2626;background:#fff;color:#dc2626;border-radius:6px;font-size:14px;cursor:pointer;">删除达人</button>
+              </div>
+            </div>
+
+            <div class="form">
+              <label>场景</label>
+              <select id="inflScenario"><option>加载中…</option></select>
+              <label>合作模式</label>
+              <select id="inflMode">
+                <option value="">无（不涉及具体模式）</option>
+                <option>先买后返</option>
+                <option>免费样品赠与</option>
+                <option>资金合作（后续）</option>
+              </select>
+              <label>本次跟进补充（可选）</label>
+              <textarea id="inflExtra" rows="2" placeholder="如：达人问了返款期限"></textarea>
+              <button id="inflGen" style="width:100%;margin-top:14px;padding:10px;border:none;border-radius:6px;background:#2563eb;color:#fff;font-size:15px;cursor:pointer;">为这位达人生成话术</button>
+            </div>
+
+            <div class="card" id="inflResult" style="display:none;">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+                <span style="font-size:13px;font-weight:700;color:#0f1b2d;">生成结果</span>
+                <div style="display:flex;gap:8px;">
+                  <button id="inflRegen" style="background:#fff;color:#2563eb;border:1px solid #2563eb;border-radius:6px;padding:6px 14px;font-size:13px;cursor:pointer;">🔄 重新生成</button>
+                  <button id="inflSaveLib" style="background:#16a34a;color:#fff;border:none;border-radius:6px;padding:6px 14px;font-size:13px;cursor:pointer;">💾 存为话术库</button>
+                </div>
+              </div>
+              <div class="fallback" id="inflFallback" style="display:none;">⚠️ 未配置 AI Key，展示话术手册模板。</div>
+              <div id="inflReasoningWrap" style="display:none;">
+                <div class="block-label">🧠 推理<button class="copy" data-copy="ireasoning">📋 复制</button></div>
+                <div class="text" id="inflReasoning" style="background:#f7f9fc;border-radius:6px;padding:10px 12px;color:#5b6b8c;font-size:13px;"></div>
+              </div>
+              <div class="block-label">🇫🇷 法文（可直接发送）<button class="copy" data-copy="ifrench">📋 复制</button></div>
+              <div class="text" id="inflFrench"></div>
+              <div class="block-label">🇬🇧 英文<button class="copy" data-copy="ienglish">📋 复制</button></div>
+              <div class="text" id="inflEnglish"></div>
+              <div class="block-label">🇨🇳 中文对照<button class="copy" data-copy="ichinese">📋 复制</button></div>
+              <div class="text zh" id="inflChinese"></div>
+              <div class="tips" id="inflTips" style="display:none;"></div>
+            </div>
+
+            <div class="card">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+                <h3 style="font-size:15px;color:#0f1b2d;">跟进历史</h3>
+                <button id="toggleAddHist" style="background:#fff;border:1px solid #2563eb;color:#2563eb;border-radius:6px;padding:5px 12px;font-size:13px;cursor:pointer;">➕ 添加记录</button>
+              </div>
+              <div id="addHistBody" style="display:none;border:1px dashed #d5dbe5;border-radius:8px;padding:14px;margin-bottom:14px;">
+                <label>粘贴之前的对话（可选，AI 识别用）</label>
+                <textarea id="histRaw" rows="3" placeholder="粘贴和达人之前的对话，中法混杂也可以"></textarea>
+                <button id="histRecognize" style="width:100%;margin-top:10px;padding:8px;border:1px solid #2563eb;background:#fff;color:#2563eb;border-radius:6px;font-size:13px;cursor:pointer;">🤖 AI 识别（提取场景 + 法文 + 中文）</button>
+                <label>场景</label>
+                <select id="histScenario"><option>加载中…</option></select>
+                <label>法文</label>
+                <textarea id="histFrench" rows="3"></textarea>
+                <div style="display:flex;justify-content:space-between;align-items:center;margin:10px 0 6px;">
+                  <span style="font-size:13px;color:#4a5568;">英文</span>
+                  <button type="button" id="autoHistEn" style="background:#fff;border:1px solid #2563eb;color:#2563eb;border-radius:6px;padding:4px 10px;font-size:12px;cursor:pointer;">🇬🇧 自动补英文</button>
+                </div>
+                <textarea id="histEnglish" rows="3"></textarea>
+                <div style="display:flex;justify-content:space-between;align-items:center;margin:10px 0 6px;">
+                  <span style="font-size:13px;color:#4a5568;">中文对照</span>
+                  <button type="button" id="autoHistZh" style="background:#fff;border:1px solid #2563eb;color:#2563eb;border-radius:6px;padding:4px 10px;font-size:12px;cursor:pointer;">🇨🇳 自动补中文</button>
+                </div>
+                <textarea id="histChinese" rows="3"></textarea>
+                <label>时间（可选，默认现在）</label>
+                <input id="histTime" type="text" placeholder="如 2026-10-20 14:30">
+                <button id="histSave" style="width:100%;margin-top:12px;padding:9px;border:none;border-radius:6px;background:#16a34a;color:#fff;font-size:14px;cursor:pointer;">保存到跟进记录</button>
+                <div id="histMsg" style="margin-top:8px;font-size:13px;min-height:18px;"></div>
+              </div>
+              <div id="inflHistory"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 话术库 -->
+    <div class="panel" id="panel-lib">
+      <div class="card">
+        <div style="font-size:13px;color:#5b6b8c;margin-bottom:14px;">
+          话术库来自 <code>kb/话术手册.md</code>。改文件后点右上角「重载知识库」即可更新。每个场景都附「法文 + 中文对照 + 使用提醒」。
+        </div>
+        <div id="lib"></div>
+      </div>
+    </div>
+  </main>
+  <script src="/save-modal.js"></script>
+  <script>
+    const genBtn = document.getElementById('gen');
+    const result = document.getElementById('result');
+    const fallbackEl = document.getElementById('fallback');
+    const frenchEl = document.getElementById('french');
+    const englishEl = document.getElementById('english');
+    const chineseEl = document.getElementById('chinese');
+    const tipsEl = document.getElementById('tips');
+    const sourcesEl = document.getElementById('sources');
+    const scenarioSel = document.getElementById('scenario');
+    const reasoningEl = document.getElementById('reasoning');
+
+    function escapeHtml(s) {
+      return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    }
+    function renderSources(sources) {
+      if (!sources || !sources.length) return '';
+      return '📎 来源：' + sources.map(s =>
+        '<span class="tag">' + escapeHtml(s.source) + ' · ' + escapeHtml(s.title) + '</span>'
+      ).join('');
+    }
+    function renderFeedback(qid) {
+      if (!qid) return '';
+      return '<button class="fb" data-r="up">👍 有用</button>'
+        + '<button class="fb" data-r="down">👎 答错</button>';
+    }
+    async function sendFeedback(qid, rating, note) {
+      try {
+        await fetch('/api/feedback', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ qid, rating, note })
+        });
+      } catch (e) {}
+    }
+    async function copyText(text) {
+      try {
+        await navigator.clipboard.writeText(text);
+        return true;
+      } catch (e) { return false; }
+    }
+
+    // 加载场景下拉
+    async function loadScenarios() {
+      try {
+        const r = await fetch('/api/scenarios');
+        if (r.status === 401) { location.href = '/login'; return; }
+        const data = await r.json();
+        const opts = (data.scenarios || []).map(s =>
+          '<option>' + escapeHtml(s) + '</option>').join('') || '<option>（无场景）</option>';
+        scenarioSel.innerHTML = opts;
+        const isel = document.getElementById('inflScenario');
+        if (isel) isel.innerHTML = opts;
+        const hsel = document.getElementById('histScenario');
+        if (hsel) hsel.innerHTML = opts;
+      } catch (e) {
+        scenarioSel.innerHTML = '<option>加载失败</option>';
+      }
+    }
+
+    async function generate() {
+      const scenario = scenarioSel.value;
+      const name = document.getElementById('name').value.trim();
+      const rating = document.getElementById('rating').value;
+      const extra = document.getElementById('extra').value.trim();
+      genBtn.disabled = true;
+      genBtn.textContent = '正在生成…';
+      result.style.display = 'none';
+      try {
+        const r = await fetch('/api/script', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ scenario, name, rating, extra })
+        });
+        if (r.status === 401) { location.href = '/login'; return; }
+        const data = await r.json();
+        result.style.display = 'block';
+        const fbEl = document.getElementById('feedback');
+        fbEl.dataset.qid = data.qid || '';
+        fbEl.innerHTML = renderFeedback(data.qid);
+        fallbackEl.style.display = data.fallback ? 'block' : 'none';
+        if (data.ok || data.french) {
+          reasoningEl.textContent = data.reasoning || '';
+          document.getElementById('reasoningWrap').style.display = data.reasoning ? 'block' : 'none';
+          frenchEl.textContent = data.french || '';
+          englishEl.textContent = data.english || '';
+          chineseEl.textContent = data.chinese || '';
+          tipsEl.style.display = data.tips ? 'block' : 'none';
+          tipsEl.textContent = '💡 ' + (data.tips || '');
+          sourcesEl.innerHTML = renderSources(data.sources);
+        } else {
+          document.getElementById('reasoningWrap').style.display = 'none';
+          frenchEl.textContent = '⚠️ ' + (data.error || '生成失败');
+          chineseEl.textContent = '';
+          tipsEl.style.display = 'none';
+          sourcesEl.innerHTML = renderSources(data.sources);
+        }
+      } catch (e) {
+        result.style.display = 'block';
+        fallbackEl.style.display = 'none';
+        frenchEl.textContent = '⚠️ 网络错误：' + e.message;
+        chineseEl.textContent = '';
+        tipsEl.style.display = 'none';
+        sourcesEl.innerHTML = '';
+      } finally {
+        genBtn.disabled = false;
+        genBtn.textContent = '生成话术草稿';
+      }
+    }
+
+    // 话术库
+    async function loadLibrary() {
+      const lib = document.getElementById('lib');
+      try {
+        const r = await fetch('/api/templates');
+        if (r.status === 401) { location.href = '/login'; return; }
+        const data = await r.json();
+        const tpl = data.templates || {};
+        const keys = Object.keys(tpl).sort();
+        if (!keys.length) { lib.innerHTML = '<div class="kb-empty">话术手册为空，请检查 kb/话术手册.md</div>'; return; }
+        lib.innerHTML = keys.map(k => {
+          const t = tpl[k][0] || {};
+          const cnt = (tpl[k] || []).length;
+          const nm = escapeHtml(k);
+          return '<div class="kb-item">'
+            + '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">'
+            + '<h3>' + nm + (cnt > 1 ? ' <span style="font-size:11px;color:#a0a9bb;font-weight:normal;">（' + cnt + ' 条参考）</span>' : '') + '</h3>'
+            + '<div style="display:flex;gap:8px;">'
+            + '<button class="kb-edit" data-name="' + nm + '" style="background:#fff;border:1px solid #2563eb;color:#2563eb;border-radius:6px;padding:4px 10px;font-size:12px;cursor:pointer;">✏️ 编辑</button>'
+            + '<button class="kb-del" data-name="' + nm + '" style="background:#fff;border:1px solid #dc2626;color:#dc2626;border-radius:6px;padding:4px 10px;font-size:12px;cursor:pointer;">🗑️ 删除</button>'
+            + '</div></div>'
+            + '<div class="block-label">🇫🇷 法文<button class="copy" data-copy="' + nm + '|french">📋 复制</button></div>'
+            + '<div class="text">' + escapeHtml(t.french || '—') + '</div>'
+            + '<div class="block-label">🇬🇧 英文<button class="copy" data-copy="' + nm + '|english">📋 复制</button></div>'
+            + '<div class="text">' + escapeHtml(t.english || '—') + '</div>'
+            + '<div class="block-label">🇨🇳 中文对照<button class="copy" data-copy="' + nm + '|chinese">📋 复制</button></div>'
+            + '<div class="text zh">' + escapeHtml(t.chinese || '—') + '</div>'
+            + (t.tips ? '<div class="tips">💡 ' + escapeHtml(t.tips) + '</div>' : '')
+            + '</div>';
+        }).join('');
+      } catch (e) {
+        lib.innerHTML = '<div class="kb-empty">加载失败：' + escapeHtml(e.message) + '</div>';
+      }
+    }
+
+    // Tab 切换
+    document.querySelectorAll('.tab').forEach(t => {
+      t.addEventListener('click', () => {
+        document.querySelectorAll('.tab').forEach(x => x.classList.remove('active'));
+        document.querySelectorAll('.panel').forEach(x => x.classList.remove('active'));
+        t.classList.add('active');
+        document.getElementById('panel-' + t.dataset.t).classList.add('active');
+        if (t.dataset.t === 'lib') loadLibrary();
+        if (t.dataset.t === 'influencer') loadInfluencers();
+      });
+    });
+
+    // 复制按钮（委托）
+    document.addEventListener('click', async (e) => {
+      const btn = e.target.closest('.copy');
+      if (!btn) return;
+      let text = '';
+      const target = btn.dataset.copy;
+      if (target === 'french') text = frenchEl.textContent;
+      else if (target === 'english') text = englishEl.textContent;
+      else if (target === 'chinese') text = chineseEl.textContent;
+      else if (target === 'reasoning') text = reasoningEl.textContent;
+      else if (target === 'ifrench') text = inflFrench.textContent;
+      else if (target === 'ienglish') text = inflEnglish.textContent;
+      else if (target === 'ichinese') text = inflChinese.textContent;
+      else if (target === 'ireasoning') text = inflReasoning.textContent;
+      else {
+        const [k, field] = target.split('|');
+        const tpl = (await fetch('/api/templates').then(r => r.json())).templates || {};
+        const t = (tpl[k] && tpl[k][0]) || {};
+        text = t[field] || '';
+      }
+      if (!text) return;
+      const ok = await copyText(text);
+      btn.textContent = ok ? '✅ 已复制' : '手动复制';
+      setTimeout(() => btn.textContent = '📋 复制', 1500);
+    });
+
+    document.getElementById('feedback').addEventListener('click', async (e) => {
+      const btn = e.target.closest('.fb');
+      if (!btn) return;
+      const fb = document.getElementById('feedback');
+      const qid = fb.dataset.qid;
+      const rating = btn.dataset.r;
+      let note = '';
+      if (rating === 'down') {
+        note = prompt('哪里不合适？可补充说明（帮助改进）', '') || '';
+      }
+      await sendFeedback(qid, rating, note);
+      fb.innerHTML = '<span class="fbdone">已反馈 ✓</span>';
+    });
+
+    document.getElementById('reload').addEventListener('click', async () => {
+      const btn = document.getElementById('reload');
+      btn.textContent = '🔄 重载中…';
+      try {
+        const r = await fetch('/api/reload', { method: 'POST' });
+        const data = await r.json();
+        await loadScenarios();
+        btn.textContent = '🔄 重载知识库';
+        alert('已重载：' + (data.kb_chunks || 0) + ' 个知识片段、' + (data.scenarios || 0) + ' 个话术场景');
+      } catch (e) {
+        btn.textContent = '🔄 重载知识库';
+        alert('重载失败：' + e.message);
+      }
+    });
+
+    // 话术库：编辑 / 删除
+    document.getElementById('lib').addEventListener('click', async (e) => {
+      const ed = e.target.closest('.kb-edit');
+      const del = e.target.closest('.kb-del');
+      if (ed) {
+        const name = ed.dataset.name;
+        const tpl = (await fetch('/api/templates').then(r => r.json())).templates || {};
+        const t = (tpl[name] && tpl[name][0]) || {};
+        SaveModal.open({ name, french: t.french || '', english: t.english || '', chinese: t.chinese || '', tips: t.tips || '' }, true);
+      } else if (del) {
+        const name = del.dataset.name;
+        if (!confirm('确定删除「' + name + '」这条话术吗？')) return;
+        const r = await fetch('/api/delete_script', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name })
+        });
+        const d = await r.json();
+        if (d.ok) { await loadLibrary(); await loadScenarios(); }
+        else { alert('删除失败：' + (d.error || '未知错误')); }
+      }
+    });
+
+    // ---- 达人跟进 ----
+    const inflListEl = document.getElementById('inflList');
+    const inflWorkEl = document.getElementById('inflWork');
+    const inflEmptyCard = document.getElementById('inflEmptyCard');
+    const inflName = document.getElementById('inflName');
+    const inflPlatform = document.getElementById('inflPlatform');
+    const inflFollowers = document.getElementById('inflFollowers');
+    const inflRating = document.getElementById('inflRating');
+    const inflStatus = document.getElementById('inflStatus');
+    const inflNote = document.getElementById('inflNote');
+    const inflOwner = document.getElementById('inflOwner');
+    const inflScenario = document.getElementById('inflScenario');
+    const inflMode = document.getElementById('inflMode');
+    const inflExtra = document.getElementById('inflExtra');
+    const inflGenBtn = document.getElementById('inflGen');
+    const inflResult = document.getElementById('inflResult');
+    const inflFallback = document.getElementById('inflFallback');
+    const inflFrench = document.getElementById('inflFrench');
+    const inflEnglish = document.getElementById('inflEnglish');
+    const inflChinese = document.getElementById('inflChinese');
+    const inflReasoning = document.getElementById('inflReasoning');
+    const inflTips = document.getElementById('inflTips');
+    const inflHistory = document.getElementById('inflHistory');
+    let inflList = [];
+    let curInfl = null;
+
+    function inflById(id) { return inflList.find(x => x.id === id) || null; }
+
+    function statusStyle(s) {
+      const map = {
+        '待首联': 'background:#eef2fb;color:#2b5b9e;',
+        '已兴趣': 'background:#fff7e6;color:#9a6700;',
+        '谈判中': 'background:#f3e8ff;color:#6d28d9;',
+        '已合作': 'background:#eefaf1;color:#15803d;',
+        '已拒绝': 'background:#fdecea;color:#b91c1c;'
+      };
+      return 'font-size:11px;padding:2px 8px;border-radius:10px;' + (map[s] || 'background:#f1f2f5;color:#8892a6;');
+    }
+
+    function renderInflList() {
+      const f = document.getElementById('inflFilter').value;
+      const list = inflList.filter(it => {
+        if (f === '') return true;
+        if (f === '未设置') return !it.status;
+        return it.status === f;
+      });
+      if (!list.length) { inflListEl.innerHTML = '<div class="kb-empty">' + (f === '' ? '暂无达人，点上方「新建达人」' : '该状态下暂无达人') + '。</div>'; return; }
+      inflListEl.innerHTML = list.map(it => {
+        const active = curInfl && curInfl.id === it.id;
+        return '<div class="infl-item" data-id="' + it.id + '" style="padding:9px 12px;border:1px solid ' + (active ? '#2563eb' : '#e5e9f2') + ';border-radius:8px;margin-bottom:8px;cursor:pointer;background:' + (active ? '#eef4ff' : '#fff') + ';">'
+          + '<div style="display:flex;justify-content:space-between;align-items:center;">'
+          + '<span style="font-size:14px;font-weight:600;color:#0f1b2d;">' + escapeHtml(it.name) + '</span>'
+          + '<span style="' + statusStyle(it.status) + '">' + escapeHtml(it.status || '未设置') + '</span>'
+          + '</div>'
+          + '<div style="font-size:12px;color:#8892a6;margin-top:2px;">' + escapeHtml(it.platform || '—') + ' · ' + escapeHtml(it.followers || '—') + ' 粉丝 · 评级 ' + escapeHtml(it.rating || '—') + ' · ' + (it.history ? it.history.length : 0) + ' 条跟进</div>'
+          + (it.owner ? '<div style="font-size:11px;color:#a0a9bb;margin-top:2px;">👤 跟进人：' + escapeHtml(it.owner) + '</div>' : '')
+          + '</div>';
+      }).join('');
+    }
+
+    function renderInflWorkspace() {
+      if (!curInfl) { inflWorkEl.style.display = 'none'; inflEmptyCard.style.display = 'block'; return; }
+      inflEmptyCard.style.display = 'none';
+      inflWorkEl.style.display = 'block';
+      document.getElementById('inflHeaderName').textContent = curInfl.name || '未命名达人';
+      const metaParts = [];
+      if (curInfl.platform) metaParts.push(curInfl.platform);
+      if (curInfl.followers) metaParts.push(curInfl.followers + ' 粉丝');
+      if (curInfl.rating) metaParts.push('评级 ' + curInfl.rating);
+      if (curInfl.status) metaParts.push(curInfl.status);
+      if (curInfl.owner) metaParts.push('跟进人 ' + curInfl.owner);
+      document.getElementById('inflHeaderMeta').textContent = metaParts.join(' · ');
+      inflName.value = curInfl.name || '';
+      inflPlatform.value = curInfl.platform || '';
+      inflFollowers.value = curInfl.followers || '';
+      inflRating.value = curInfl.rating || '';
+      inflStatus.value = curInfl.status || '';
+      inflNote.value = curInfl.note || '';
+      inflOwner.value = curInfl.owner || '';
+      renderInflHistory();
+    }
+
+    function renderInflHistory() {
+      const hist = (curInfl && curInfl.history) || [];
+      if (!hist.length) { inflHistory.innerHTML = '<div class="kb-empty">还没有跟进记录，生成一次话术会自动记在这里。</div>'; return; }
+      inflHistory.innerHTML = hist.slice().reverse().map((h, i) => {
+        const idx = hist.length - 1 - i;
+        const missing = (!h.french || !h.english || !h.chinese) && (h.french || h.english || h.chinese);
+        return '<div class="kb-item">'
+          + '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">'
+          + '<strong style="font-size:13px;color:#0f1b2d;">' + escapeHtml(h.scenario) + '</strong>'
+          + '<span style="font-size:11px;color:#8892a6;">' + escapeHtml(h.time || '') + '</span></div>'
+          + '<div style="font-size:12px;font-weight:700;color:#2563eb;margin:8px 0 4px;">🇫🇷 法文</div>'
+          + '<div class="text">' + escapeHtml(h.french || '—') + '</div>'
+          + '<div style="font-size:12px;font-weight:700;color:#2563eb;margin:8px 0 4px;">🇬🇧 英文</div>'
+          + '<div class="text">' + escapeHtml(h.english || '—') + '</div>'
+          + '<div style="font-size:12px;font-weight:700;color:#2563eb;margin:8px 0 4px;">🇨🇳 中文对照</div>'
+          + '<div class="text zh">' + escapeHtml(h.chinese || '—') + '</div>'
+          + (h.tips ? '<div class="tips">💡 ' + escapeHtml(h.tips) + '</div>' : '')
+          + '<div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;">'
+          + '<button class="hcopy" data-idx="' + idx + '" data-kind="french" style="background:#fff;border:1px solid #d5dbe5;color:#5b6b8c;border-radius:6px;padding:3px 10px;font-size:12px;cursor:pointer;">📋 法文</button>'
+          + '<button class="hcopy" data-idx="' + idx + '" data-kind="english" style="background:#fff;border:1px solid #d5dbe5;color:#5b6b8c;border-radius:6px;padding:3px 10px;font-size:12px;cursor:pointer;">📋 英文</button>'
+          + '<button class="hcopy" data-idx="' + idx + '" data-kind="chinese" style="background:#fff;border:1px solid #d5dbe5;color:#5b6b8c;border-radius:6px;padding:3px 10px;font-size:12px;cursor:pointer;">📋 中文</button>'
+          + '<button class="hsave" data-idx="' + idx + '" style="background:#fff;border:1px solid #2563eb;color:#2563eb;border-radius:6px;padding:3px 10px;font-size:12px;cursor:pointer;">💾 存为话术库</button>'
+          + (missing ? '<button class="hfill" data-idx="' + idx + '" style="background:#fff;border:1px solid #d97706;color:#d97706;border-radius:6px;padding:3px 10px;font-size:12px;cursor:pointer;">🔤 补全三语</button>' : '')
+          + '<button class="hdel" data-idx="' + idx + '" style="background:#fff;border:1px solid #dc2626;color:#dc2626;border-radius:6px;padding:3px 10px;font-size:12px;cursor:pointer;">🗑️</button>'
+          + '</div></div>';
+      }).join('');
+    }
+
+    async function loadInfluencers() {
+      try {
+        const r = await fetch('/api/influencers');
+        if (r.status === 401) { location.href = '/login'; return; }
+        const data = await r.json();
+        inflList = data.influencers || [];
+        if (curInfl) curInfl = inflById(curInfl.id);
+        renderInflList();
+        renderInflWorkspace();
+      } catch (e) {
+        inflListEl.innerHTML = '<div class="kb-empty">加载失败：' + escapeHtml(e.message) + '</div>';
+      }
+    }
+
+    function selectInfl(id) {
+      curInfl = inflById(id);
+      renderInflList();
+      renderInflWorkspace();
+      inflResult.style.display = 'none';
+    }
+
+    document.getElementById('newInfluencer').addEventListener('click', () => {
+      curInfl = null;
+      renderInflList();
+      inflEmptyCard.style.display = 'none';
+      inflWorkEl.style.display = 'block';
+      document.getElementById('inflHeaderName').textContent = '➕ 新建达人';
+      document.getElementById('inflHeaderMeta').textContent = '';
+      inflName.value = ''; inflPlatform.value = ''; inflFollowers.value = ''; inflRating.value = ''; inflStatus.value = ''; inflNote.value = ''; inflOwner.value = '';
+      inflResult.style.display = 'none';
+      renderInflHistory();
+    });
+
+    inflListEl.addEventListener('click', (e) => {
+      const item = e.target.closest('.infl-item');
+      if (item) selectInfl(item.dataset.id);
+    });
+
+    document.getElementById('inflFilter').addEventListener('change', renderInflList);
+
+    document.getElementById('exportCsv').addEventListener('click', () => {
+      window.location.href = '/api/export';
+    });
+
+    document.getElementById('inflSave').addEventListener('click', async () => {
+      const r = await fetch('/api/influencer_save', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: curInfl ? curInfl.id : '', name: inflName.value, platform: inflPlatform.value, followers: inflFollowers.value, rating: inflRating.value, status: inflStatus.value, note: inflNote.value, owner: inflOwner.value })
+      });
+      const d = await r.json();
+      if (d.ok) {
+        inflList = d.influencers || [];
+        curInfl = curInfl ? inflById(curInfl.id) : (inflList[inflList.length - 1] || null);
+        renderInflList(); renderInflWorkspace();
+      } else { alert(d.error || '保存失败'); }
+    });
+
+    document.getElementById('inflDelete').addEventListener('click', async () => {
+      if (!curInfl) return;
+      if (!confirm('确定删除达人「' + curInfl.name + '」及其全部跟进记录吗？')) return;
+      const r = await fetch('/api/influencer_delete', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: curInfl.id })
+      });
+      const d = await r.json();
+      if (d.ok) { inflList = d.influencers || []; curInfl = null; renderInflList(); renderInflWorkspace(); inflEmptyCard.style.display = 'block'; }
+    });
+
+    async function doInflGen(replaceLast) {
+      if (!curInfl) { alert('请先保存达人信息（点「保存达人信息」）'); return; }
+      const scenario = inflScenario.value;
+      if (!scenario || scenario === '加载中…') { alert('请选择场景'); return; }
+      if (replaceLast && curInfl.history && curInfl.history.length) {
+        // 删掉上一条刚生成的，再重新生成（替换而非叠加）
+        await fetch('/api/influencer_history_del', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id: curInfl.id, index: curInfl.history.length - 1 })
+        });
+        const g = await fetch('/api/influencers');
+        const gd = await g.json();
+        inflList = gd.influencers || []; curInfl = inflById(curInfl.id); renderInflList(); renderInflWorkspace();
+      }
+      inflGenBtn.disabled = true; inflGenBtn.textContent = '正在生成…';
+      inflResult.style.display = 'none';
+      try {
+        const extra = inflExtra.value.trim();
+        const mode = inflMode.value;
+        const r = await fetch('/api/script', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ scenario, name: inflName.value, rating: inflRating.value, extra, mode, platform: inflPlatform.value, followers: inflFollowers.value, status: inflStatus.value, note: inflNote.value, history: (curInfl.history || []) })
+        });
+        if (r.status === 401) { location.href = '/login'; return; }
+        const data = await r.json();
+        inflResult.style.display = 'block';
+        inflFallback.style.display = data.fallback ? 'block' : 'none';
+        inflReasoning.textContent = data.reasoning || '';
+        document.getElementById('inflReasoningWrap').style.display = data.reasoning ? 'block' : 'none';
+        inflFrench.textContent = data.french || '';
+        inflEnglish.textContent = data.english || '';
+        inflChinese.textContent = data.chinese || '';
+        inflTips.style.display = data.tips ? 'block' : 'none';
+        inflTips.textContent = data.tips ? ('💡 ' + data.tips) : '';
+        if (data.french || data.chinese) {
+          const h = await fetch('/api/influencer_history', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id: curInfl.id, scenario, french: data.french, english: data.english, chinese: data.chinese, tips: data.tips })
+          });
+          const hd = await h.json();
+          if (hd.ok) { inflList = hd.influencers || []; curInfl = inflById(curInfl.id); renderInflList(); renderInflWorkspace(); }
+        }
+      } catch (e) {
+        inflResult.style.display = 'block';
+        inflFallback.style.display = 'none';
+        inflFrench.textContent = '⚠️ 网络错误：' + e.message;
+      } finally {
+        inflGenBtn.disabled = false; inflGenBtn.textContent = '为这位达人生成话术';
+      }
+    }
+
+    document.getElementById('inflGen').addEventListener('click', () => doInflGen(false));
+    document.getElementById('inflRegen').addEventListener('click', () => doInflGen(true));
+
+    document.getElementById('inflSaveLib').addEventListener('click', () => {
+      SaveModal.open({ name: inflScenario.value, french: inflFrench.textContent, english: inflEnglish.textContent, chinese: inflChinese.textContent, tips: (inflTips.textContent || '').replace(/^💡\s*/, '') });
+    });
+
+    inflHistory.addEventListener('click', async (e) => {
+      const cp = e.target.closest('.hcopy');
+      const sv = e.target.closest('.hsave');
+      const dl = e.target.closest('.hdel');
+      const fl = e.target.closest('.hfill');
+      const h = (curInfl && curInfl.history && (cp || sv || dl)) ? curInfl.history[(cp || sv || dl).dataset.idx] : null;
+      if (cp && h) {
+        const text = cp.dataset.kind === 'french' ? (h.french || '') : (cp.dataset.kind === 'english' ? (h.english || '') : (h.chinese || ''));
+        await copyText(text);
+        const label = cp.dataset.kind === 'french' ? '📋 法文' : (cp.dataset.kind === 'english' ? '📋 英文' : '📋 中文');
+        cp.textContent = '✅'; setTimeout(() => cp.textContent = label, 1500);
+      } else if (sv && h) {
+        SaveModal.open({ name: h.scenario || '', french: h.french || '', english: h.english || '', chinese: h.chinese || '', tips: h.tips || '' });
+      } else if (dl && h) {
+        if (!confirm('删除这条跟进记录？')) return;
+        const r = await fetch('/api/influencer_history_del', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id: curInfl.id, index: parseInt(dl.dataset.idx) })
+        });
+        const d = await r.json();
+        if (d.ok) { inflList = d.influencers || []; curInfl = inflById(curInfl.id); renderInflList(); renderInflWorkspace(); }
+      } else if (fl) {
+        const r = await fetch('/api/influencer_history_fill', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id: curInfl.id, index: parseInt(fl.dataset.idx) })
+        });
+        const d = await r.json();
+        if (d.ok) { inflList = d.influencers || []; curInfl = inflById(curInfl.id); renderInflList(); renderInflWorkspace(); }
+        else { alert(d.error || '补全失败'); }
+      }
+    });
+
+    // ---- 添加历史记录 ----
+    const histRaw = document.getElementById('histRaw');
+    const histScenario = document.getElementById('histScenario');
+    const histFrench = document.getElementById('histFrench');
+    const histEnglish = document.getElementById('histEnglish');
+    const histChinese = document.getElementById('histChinese');
+    const histTime = document.getElementById('histTime');
+    const histMsg = document.getElementById('histMsg');
+
+    document.getElementById('toggleAddHist').addEventListener('click', () => {
+      const b = document.getElementById('addHistBody');
+      b.style.display = b.style.display === 'none' ? 'block' : 'none';
+    });
+
+    document.getElementById('histRecognize').addEventListener('click', async () => {
+      const raw = histRaw.value.trim();
+      if (!raw) { histMsg.textContent = '请先粘贴对话内容'; return; }
+      histMsg.textContent = 'AI 识别中…';
+      const r = await fetch('/api/parse_conversation', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: raw })
+      });
+      const d = await r.json();
+      if (d.ok) {
+        if (d.scenario) histScenario.value = d.scenario;
+        histFrench.value = d.french || '';
+        histEnglish.value = d.english || '';
+        histChinese.value = d.chinese || '';
+        histMsg.textContent = '✅ 已识别，可修改后保存';
+      } else {
+        histMsg.textContent = '❌ ' + (d.error || '识别失败');
+      }
+    });
+
+    document.getElementById('autoHistEn').addEventListener('click', async () => {
+      const src = histChinese.value.trim();
+      if (!src) { histMsg.textContent = '请先填中文对照'; return; }
+      histMsg.textContent = '翻译中…';
+      const r = await fetch('/api/translate', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: src, target: 'en' })
+      });
+      const d = await r.json();
+      if (d.ok) { histEnglish.value = d.translated; histMsg.textContent = '✅ 已自动补齐英文'; }
+      else { histMsg.textContent = '❌ ' + (d.error || '翻译失败'); }
+    });
+
+    document.getElementById('autoHistZh').addEventListener('click', async () => {
+      const src = histFrench.value.trim();
+      if (!src) { histMsg.textContent = '请先填法文'; return; }
+      histMsg.textContent = '翻译中…';
+      const r = await fetch('/api/translate', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: src, target: 'zh' })
+      });
+      const d = await r.json();
+      if (d.ok) { histChinese.value = d.translated; histMsg.textContent = '✅ 已自动补齐中文'; }
+      else { histMsg.textContent = '❌ ' + (d.error || '翻译失败'); }
+    });
+
+    document.getElementById('histSave').addEventListener('click', async () => {
+      if (!curInfl) { histMsg.textContent = '请先保存达人信息'; return; }
+      const scenario = histScenario.value;
+      if (!scenario || scenario === '加载中…') { histMsg.textContent = '请选择场景'; return; }
+      if (!histFrench.value.trim() && !histEnglish.value.trim() && !histChinese.value.trim()) { histMsg.textContent = '法文、英文或中文至少填一项'; return; }
+      const r = await fetch('/api/influencer_history', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: curInfl.id, scenario, french: histFrench.value, english: histEnglish.value, chinese: histChinese.value, tips: '', time: histTime.value })
+      });
+      const d = await r.json();
+      if (d.ok) {
+        inflList = d.influencers || []; curInfl = inflById(curInfl.id);
+        renderInflList(); renderInflWorkspace();
+        histRaw.value = ''; histFrench.value = ''; histEnglish.value = ''; histChinese.value = ''; histTime.value = '';
+        histMsg.textContent = '✅ 已保存到跟进记录';
+      } else { histMsg.textContent = '❌ ' + (d.error || '保存失败'); }
+    });
+
+    genBtn.addEventListener('click', generate);
+    document.getElementById('logout').addEventListener('click', async () => {
+      await fetch('/api/logout', { method: 'POST' });
+      location.href = '/login';
+    });
+
+    // ---- 存为话术库（公共弹窗见 /save-modal.js）----
+    document.getElementById('saveScript').addEventListener('click', () => {
+      SaveModal.open({
+        name: scenarioSel.value,
+        french: frenchEl.textContent,
+        english: englishEl.textContent,
+        chinese: chineseEl.textContent,
+        tips: (tipsEl.textContent || '').replace(/^💡\s*/, '')
+      });
+    });
+    // 保存成功后刷新场景下拉和话术库列表
+    SaveModal.onSaved = async () => { await loadScenarios(); await loadLibrary(); };
+
+    loadScenarios();
+  </script>
+</body>
+</html>
