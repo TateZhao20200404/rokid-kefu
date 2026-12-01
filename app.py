@@ -19,9 +19,11 @@ import math
 import time
 import uuid
 import pickle
+import base64
 import hashlib
 import urllib.request
 import urllib.error
+import urllib.parse
 import threading
 from collections import Counter
 from pathlib import Path
@@ -58,9 +60,15 @@ load_env()
 DEEPSEEK_API_KEY = os.environ.get("DEEPSEEK_API_KEY", "")
 DEEPSEEK_BASE = os.environ.get("DEEPSEEK_BASE", "https://api.deepseek.com").rstrip("/")
 DEEPSEEK_MODEL = os.environ.get("DEEPSEEK_MODEL", "deepseek-chat")
+# 文案单独用一个更强的模型（flash 写出来太模板化）；没配就回退 DEEPSEEK_MODEL
+CAPTION_MODEL = os.environ.get("CAPTION_MODEL", "deepseek-flash")
 EMBEDDING_API_KEY = os.environ.get("EMBEDDING_API_KEY", "")
 EMBEDDING_BASE = os.environ.get("EMBEDDING_BASE", "https://api.siliconflow.cn/v1").rstrip("/")
 EMBEDDING_MODEL = os.environ.get("EMBEDDING_MODEL", "BAAI/bge-m3")
+# 看图（视频画面 → 文案）：默认借用 SiliconFlow 的 key，模型是视觉模型
+VISION_API_KEY = os.environ.get("VISION_API_KEY", "") or EMBEDDING_API_KEY
+VISION_BASE = (os.environ.get("VISION_BASE", "") or EMBEDDING_BASE).rstrip("/")
+VISION_MODEL = os.environ.get("VISION_MODEL", "Qwen/Qwen3-VL-32B-Instruct")
 ADMIN_USER = os.environ.get("ADMIN_USER", "tate")
 ADMIN_PASS = os.environ.get("ADMIN_PASS", "rokid2026")
 
@@ -70,6 +78,13 @@ for _part in os.environ.get("EXTRA_USERS", "").split(","):
     if ":" in _part:
         _k, _v = _part.split(":", 1)
         EXTRA_USERS[_k.strip()] = _v.strip()
+
+# DuoPlus 云手机（看板 /cloud）；没配 Key 时看板显示提示，不影响其它功能
+DUOPLUS_API_KEY = os.environ.get("DUOPLUS_API_KEY", "").strip()
+DUOPLUS_BASE = os.environ.get("DUOPLUS_BASE", "").strip()
+DUOPLUS_CACHE = {"ts": 0.0, "data": None}
+DUOPLUS_CACHE_TTL = 8          # 列表缓存（秒）：页面自动刷新也不会把 1 QPS 打满
+DUOPLUS_LOCK = threading.Lock()
 
 SESSIONS = {}     # token -> {"user": username, "ts": login_time}
 SESSION_TTL = 7 * 24 * 3600   # 会话 7 天过期（秒）
@@ -335,8 +350,10 @@ def _kb_fingerprint():
 
 def get_embeddings(texts):
     out = []
+    # BGE-m3 单条输入上限约 8192 token，超长 chunk（如 xlsx 整表）会触发 400，故截断
     for i in range(0, len(texts), 32):
-        payload = json.dumps({"model": EMBEDDING_MODEL, "input": texts[i:i + 32]},
+        batch = [t[:2000] for t in texts[i:i + 32]]
+        payload = json.dumps({"model": EMBEDDING_MODEL, "input": batch},
                              ensure_ascii=False).encode("utf-8")
         req = urllib.request.Request(
             f"{EMBEDDING_BASE}/embeddings", data=payload,
@@ -528,11 +545,11 @@ def _rank_history(history, query, top_k=6):
 
 
 # ---------- DeepSeek 生成 ----------
-def _deepseek(system, user, temperature=0.3):
+def _deepseek(system, user, temperature=0.3, model=None):
     if not DEEPSEEK_API_KEY:
         return None, "未配置 DEEPSEEK_API_KEY，请先在 .env 中填入。"
     payload = json.dumps({
-        "model": DEEPSEEK_MODEL,
+        "model": model or DEEPSEEK_MODEL,
         "messages": [{"role": "system", "content": system},
                      {"role": "user", "content": user}],
         "temperature": temperature, "stream": False,
@@ -541,16 +558,200 @@ def _deepseek(system, user, temperature=0.3):
         f"{DEEPSEEK_BASE}/chat/completions", data=payload,
         headers={"Authorization": f"Bearer {DEEPSEEK_API_KEY}",
                  "Content-Type": "application/json"}, method="POST")
+    last = ""
+    # 这台机器到 api.deepseek.com 偶尔会掐 TLS（EOF occurred in violation of protocol），
+    # 网络层的错误重试两轮基本就过；HTTP 4xx/5xx 不重试。
+    for attempt in range(3):
+        try:
+            with urllib.request.urlopen(req, timeout=180) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            if data.get("choices"):
+                return data["choices"][0]["message"]["content"], None
+            return None, f"DeepSeek 返回异常：{data.get('error', data)}"
+        except urllib.error.HTTPError as e:
+            return None, f"DeepSeek HTTP {e.code}：{e.read().decode('utf-8', 'ignore')[:200]}"
+        except Exception as e:
+            last = f"调用 DeepSeek 失败：{e}"
+            if attempt < 2:
+                time.sleep(1.5 * (attempt + 1))
+                continue
+    return None, last
+
+
+def ai_tiktok_captions(product, note="", count=3, scene=""):
+    """生成英国区 TikTok 发布文案候选。返回 (list, 错误)。
+
+    scene：从视频画面看出来的事实描述（可空）。有它时文案会贴着画面写，
+    而不是照着产品卖点泛泛而谈。
+    """
+    system = (
+        "你是英国区 TikTok 的短视频文案写手，账号做桌面机器人 / 数码好物。"
+        "按要求写英文发布文案：只输出文案本身，一行一条，不要编号、不要引号、不要解释。"
+        "长度 130-220 个字符：前 100-120 个字符必须自己站得住（feed 只显示到这儿），"
+        "后面再补 3-4 行细节；结尾带 2-4 个相关 hashtag（小写，如 #uk #robot）。"
+        "口语、具体、有画面感；不堆感叹号，不写空话套话，不用『unleash / elevate / game-changer』这类词。"
+        "只用英文和基本 ASCII 符号：不要 emoji、不要 £ 这类货币符号（写成 GBP）、不要中文。"
+    )
+    user = ("产品与卖点：%s\n" % (product or "").strip())
+    if (scene or "").strip():
+        user += ("这条视频的实际画面（一定要贴着画面写，别写成产品说明书）：%s\n"
+                 % scene.strip())
+        user += ("文案里可以点出画面里真实出现的东西（动作、场景、表情、对比），"
+                 "但不要编造画面里没有的细节。\n")
+    user += ("补充要求：%s\n请给 %d 条不同角度的文案。"
+             % ((note or "无").strip(), max(1, min(int(count or 3), 5))))
+    out, err = _deepseek(system, user, temperature=0.85)
+    if err:
+        return [], err
+    lines = []
+    for ln in (out or "").splitlines():
+        s = ln.strip().lstrip("-*0123456789.、) ").strip().strip('"').strip("“”")
+        if s and len(s) > 4:
+            lines.append(s)
+    return lines[:max(1, min(int(count or 3), 5))], ""
+
+
+def _vision_describe(images, hint=""):
+    """把云机截图交给多模态模型，返回 (画面描述文本, 错误)。
+
+    images: [webp bytes]，最多取前 3 张。描述要求是「事实」而不是营销话术，
+    因为后面还要拿它去写文案；也要求忽略界面上的按钮和输入法。
+    """
+    if not VISION_API_KEY:
+        return "", "未配置 VISION_API_KEY（默认复用 EMBEDDING_API_KEY）"
+    imgs = [b for b in (images or []) if b][:3]
+    if not imgs:
+        return "", "没有可分析的画面"
+    ask = (
+        "这是一台安卓云手机在播放一段短视频时的截图（可能带 TikTok 编辑界面的按钮）。"
+        "忽略所有界面控件、按钮、输入法和预览缩略图，只看视频画面本身，用事实描述：\n"
+        "第 1 行：一句话说清画面里是什么东西、在做什么、什么场景（30 字内，中文）。\n"
+        "第 2 行：`关键词：` 后面跟 4-6 个英文短标签，逗号分隔（可含物体、动作、场景、风格）。\n"
+        "不要写形容词堆砌、不要写卖点、不要推测画外的东西。"
+    )
+    if (hint or "").strip():
+        ask += ("\n已知产品背景：%s\n"
+                "背景只用来帮你判断品类。**画面和背景不一致时，以画面为准**："
+                "如果画面里不是背景说的那个东西（例如背景写四足机器人，画面里却是穿戴设备），"
+                "就照你实际看到的写，不要硬套背景里的名字。" % hint.strip())
+    content = [{"type": "text", "text": ask}]
+    for b in imgs:
+        content.append({"type": "image_url",
+                        "image_url": {"url": "data:image/webp;base64,"
+                                             + base64.b64encode(b).decode("ascii")}})
+    payload = json.dumps({
+        "model": VISION_MODEL,
+        "messages": [{"role": "user", "content": content}],
+        "temperature": 0.2, "max_tokens": 400,
+    }, ensure_ascii=False).encode("utf-8")
+    req = urllib.request.Request(
+        f"{VISION_BASE}/chat/completions", data=payload,
+        headers={"Authorization": f"Bearer {VISION_API_KEY}",
+                 "Content-Type": "application/json"}, method="POST")
     try:
         with urllib.request.urlopen(req, timeout=180) as resp:
             data = json.loads(resp.read().decode("utf-8"))
-        if data.get("choices"):
-            return data["choices"][0]["message"]["content"], None
-        return None, f"DeepSeek 返回异常：{data.get('error', data)}"
+        if not data.get("choices"):
+            return "", "视觉模型返回异常：%s" % str(data.get("error", data))[:200]
+        text = (data["choices"][0]["message"]["content"] or "").strip()
+        return text, ("" if text else "视觉模型没有返回内容")
     except urllib.error.HTTPError as e:
-        return None, f"DeepSeek HTTP {e.code}：{e.read().decode('utf-8', 'ignore')[:200]}"
+        return "", "视觉模型 HTTP %s：%s" % (e.code, e.read().decode("utf-8", "ignore")[:200])
     except Exception as e:
-        return None, f"调用 DeepSeek 失败：{e}"
+        return "", "调用视觉模型失败：%s" % e
+
+
+def ai_caption_from_frames(frames, note="", count=3, hint=""):
+    """视频截图 → 画面描述 → 发布文案。返回 (dict, 错误)。
+
+    dict = {scene, tags, captions}
+    """
+    scene, err = _vision_describe(frames, hint=hint)
+    if err:
+        return {}, err
+    lines = [ln.strip() for ln in scene.splitlines() if ln.strip()]
+    body, tags = "", []
+    for ln in lines:
+        if ln.startswith("关键词") or ln.lower().startswith("keywords"):
+            tags = [t.strip(" 。.,、") for t in re.split(r"[:：]", ln, maxsplit=1)[-1].split(",") if t.strip()]
+        elif not body:
+            body = ln
+    if not body:
+        body = lines[0] if lines else ""
+    caption_src = body + ("（关键词：%s）" % ", ".join(tags[:6]) if tags else "")
+    caps, scores, err2 = _write_captions(caption_src, note=note, count=count, product=hint)
+    out = {"scene": body, "tags": tags[:8], "captions": caps, "scores": scores}
+    if err2:
+        return out, err2
+    return out, ""
+
+
+def _writer_chat(system, user, temperature=0.85):
+    """文案/评分专用的模型调用：默认用 CAPTION_MODEL（比 deepseek-flash 会写）。"""
+    return _deepseek(system, user, temperature, model=CAPTION_MODEL)
+
+
+def _research_notes(product, scene=""):
+    """配了搜索 key 就查一点外部资料补语料；没配就返回空（不阻塞）。"""
+    try:
+        import websearch
+        if not websearch.available():
+            return ""
+        qs = [q for q in [product, (product + " robot") if product else ""] if q][:2]
+        return websearch.notes(qs, max_chars=700)
+    except Exception:
+        return ""
+
+
+def _write_captions(scene, note="", count=3, product=""):
+    """走 copywriter 模块：写 → 按评分表自评 → 按分排序。返回 (文案列表, 分数列表, 错误)。"""
+    try:
+        import copywriter
+    except Exception as e:
+        caps, err = ai_tiktok_captions(product, note=note, count=count, scene=scene)
+        return caps, [], (err or "")
+    extra = _research_notes(product, scene)
+    if extra:
+        product = (product or "") + "\n（网上查到的资料，仅供参考，别照抄数字）\n" + extra
+    rows_in, err = copywriter.generate_rows(_writer_chat, scene=scene, product=product,
+                                            note=note, count=count)
+    if err or not rows_in:
+        caps, err = ai_tiktok_captions(product, note=note, count=count, scene=scene)
+        return caps, [], (err or "")
+    tag_of = {r["text"]: r.get("tag") for r in rows_in}
+    rows = copywriter.score(_writer_chat, [r["text"] for r in rows_in], scene=scene)
+    rows.sort(key=lambda r: (r.get("score") or 0), reverse=True)
+    return ([r["text"] for r in rows],
+            [{"score": r.get("score"), "why": r.get("why"),
+              "tag": tag_of.get(r["text"])} for r in rows], "")
+
+
+def _publisher():
+    """延迟导入 publisher.py；缺失时返回 (None, 原因)。"""
+    try:
+        import publisher
+        return publisher, ""
+    except Exception as e:
+        return None, "publisher.py 加载失败：%s" % e
+
+
+def _humanize(text):
+    """对外文案统一过一遍去 AI 味（humanizer 规则，见 copywriter.humanize）。
+
+    只处理格式与套话：破折号、markdown、聊天残留、清单里的高频词。
+    copywriter 缺失时原样返回，不让它影响主流程。
+    """
+    if not (text or "").strip():
+        return text or ""
+    try:
+        import copywriter
+        out, notes = copywriter.humanize(text)
+        if notes:
+            log_event("humanize", {"notes": notes[:6]})
+        return out or text
+    except Exception as e:
+        log_event("humanize_error", {"error": str(e)})
+        return text
 
 
 def call_chat(question, sources):
@@ -779,7 +980,8 @@ def parse_script_output(text):
     english = _between(text, "【英文】", "【中文对照】")
     chinese = _between(text, "【中文对照】", "【使用提醒】")
     tips = text.split("【使用提醒】", 1)[1].strip() if "【使用提醒】" in text else ""
-    return {"reasoning": reasoning, "french": french, "english": english, "chinese": chinese, "tips": tips}
+    return {"reasoning": reasoning, "french": _humanize(french),
+            "english": _humanize(english), "chinese": _humanize(chinese), "tips": tips}
 
 
 def _country_links(country):
@@ -931,8 +1133,8 @@ def parse_consumer_output(text):
     english = _between(text, "【英文】", "【中文对照】")
     chinese = _between(text, "【中文对照】", "【使用提醒】")
     tips = text.split("【使用提醒】", 1)[1].strip() if "【使用提醒】" in text else ""
-    return {"reasoning": reasoning, "french": french, "english": english,
-            "chinese": chinese, "tips": tips}
+    return {"reasoning": reasoning, "french": _humanize(french), "english": _humanize(english),
+            "chinese": _humanize(chinese), "tips": tips}
 
 
 def parse_consumer_chat_output(text):
@@ -945,7 +1147,7 @@ def parse_consumer_chat_output(text):
     french = _between(text, "【法文】", "【英文】")
     english = _between(text, "【英文】", "【中文对照】")
     chinese = text.split("【中文对照】", 1)[1].strip() if "【中文对照】" in text else ""
-    return {"french": french, "english": english, "chinese": chinese}
+    return {"french": _humanize(french), "english": _humanize(english), "chinese": _humanize(chinese)}
 
 
 def sources_payload(sources):
@@ -1258,6 +1460,83 @@ def fill_customer_history(cid, index):
 
 
 # ---------- HTTP 处理 ----------
+# ---------- DuoPlus 云手机 ----------
+def _duoplus_module():
+    """延迟导入 duoplus.py（同目录）；缺失时返回 (None, 原因)，不影响主服务启动。"""
+    try:
+        import duoplus
+        return duoplus, ""
+    except Exception as e:
+        return None, "duoplus.py 加载失败：%s" % e
+
+
+def _duoplus_client():
+    dpx, err = _duoplus_module()
+    if not dpx:
+        return None, err
+    if not DUOPLUS_API_KEY:
+        return None, "未配置 DUOPLUS_API_KEY（在 .env 里加一行 DUOPLUS_API_KEY=...）"
+    try:
+        return dpx.DuoPlus(api_key=DUOPLUS_API_KEY, base=DUOPLUS_BASE or None), ""
+    except Exception as e:
+        return None, str(e)
+
+
+def cloud_snapshot(force=False):
+    """{ok, balance, phones, error}；DUOPLUS_CACHE_TTL 内复用缓存。"""
+    with DUOPLUS_LOCK:
+        cached = DUOPLUS_CACHE["data"]
+        if not force and cached and time.time() - DUOPLUS_CACHE["ts"] < DUOPLUS_CACHE_TTL:
+            return cached
+        client, err = _duoplus_client()
+        if not client:
+            return {"ok": False, "error": err, "balance": "", "phones": []}
+        out = {"ok": True, "error": "", "balance": "", "phones": []}
+        try:
+            b = client.balance()
+            main = b.get("balance", "")
+            gift = b.get("gift", "")
+            out["balance"] = f"{main}（赠送 {gift}）" if gift and gift not in ("$0.00", "$0") else main
+        except Exception as e:
+            out["error"] = "余额读取失败：%s" % e
+        try:
+            out["phones"] = client.phones(pagesize=100)
+        except Exception as e:
+            out["ok"] = False
+            out["error"] = (out["error"] + "；" if out["error"] else "") + "云机列表读取失败：%s" % e
+        if out["ok"] and not out["error"]:
+            DUOPLUS_CACHE["data"] = out
+            DUOPLUS_CACHE["ts"] = time.time()
+        return out
+
+
+def _fmt_epoch(v):
+    try:
+        t = int(float(v))
+    except Exception:
+        return str(v or "")
+    if t > 1e12:          # 毫秒
+        t //= 1000
+    return time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(t))
+
+
+def cloud_screenshot(ident):
+    """抓一台云机的当前屏幕。返回 (webp 字节 | None, current_app, captured_at, 错误)。"""
+    client, err = _duoplus_client()
+    if not client:
+        return None, "", "", err
+    try:
+        phone = client.find(ident)
+        agent = client.agent(phone)
+        st = agent.ui_state()
+        if not st.get("screenshot"):
+            return None, st.get("current_app", ""), "", "没拿到截图：%s" % (st.get("text") or "未知原因")[:120]
+        return (st["screenshot"], st.get("current_app") or "",
+                _fmt_epoch(st.get("captured_at")), "")
+    except Exception as e:
+        return None, "", "", str(e)
+
+
 class Handler(BaseHTTPRequestHandler):
     def _send(self, code, body: bytes, ctype="application/json; charset=utf-8", extra=None):
         self.send_response(code)
@@ -1322,6 +1601,128 @@ class Handler(BaseHTTPRequestHandler):
             self._html("script.html" if self._current_user() else "login.html")
         elif path == "/support":
             self._html("support.html" if self._current_user() else "login.html")
+        elif path == "/cloud":
+            self._html("cloud.html" if self._current_user() else "login.html")
+        elif path == "/api/cloudphones":
+            if not self._current_user():
+                self._json(401, {"ok": False, "error": "未登录"})
+                return
+            force = "refresh=1" in (self.path.split("?", 1)[1] if "?" in self.path else "")
+            snap = cloud_snapshot(force=force)
+            self._json(200 if snap["ok"] else 502, snap)
+        elif path == "/api/cloudphone/screenshot":
+            if not self._current_user():
+                self._json(401, {"ok": False, "error": "未登录"})
+                return
+            qs = urllib.parse.parse_qs(self.path.split("?", 1)[1] if "?" in self.path else "")
+            ident = (qs.get("id") or [""])[0].strip()
+            if not ident:
+                self._json(400, {"ok": False, "error": "缺少 id"})
+                return
+            img, cur_app, captured, err = cloud_screenshot(ident)
+            if not img:
+                self._json(502, {"ok": False, "error": err})
+                return
+            self._send(200, img, "image/webp", {
+                "Cache-Control": "no-store",
+                "X-Current-App": urllib.parse.quote(cur_app),
+                "X-Captured-At": urllib.parse.quote(captured),
+            })
+        elif path == "/publish":
+            self._html("publish.html" if self._current_user() else "login.html")
+        elif path == "/api/publish/files":
+            if not self._current_user():
+                self._json(401, {"ok": False, "error": "未登录"})
+                return
+            client, err = _duoplus_client()
+            if not client:
+                self._json(500, {"ok": False, "error": err})
+                return
+            qs = urllib.parse.parse_qs(self.path.split("?", 1)[1] if "?" in self.path else "")
+            kw = (qs.get("keyword") or [""])[0]
+            try:
+                files = client.cloud_files(keyword=kw, pagesize=100)
+                vids = [f for f in files
+                        if str(f.get("name", "")).lower().endswith((".mp4", ".mov", ".m4v", ".webm"))]
+                self._json(200, {"ok": True, "files": vids or files,
+                                 "skipped": len(files) - len(vids)})
+            except Exception as e:
+                self._json(502, {"ok": False, "error": str(e)})
+        elif path == "/api/publish/status":
+            if not self._current_user():
+                self._json(401, {"ok": False, "error": "未登录"})
+                return
+            pub, err = _publisher()
+            if not pub:
+                self._json(500, {"ok": False, "error": err})
+                return
+            qs = urllib.parse.parse_qs(self.path.split("?", 1)[1] if "?" in self.path else "")
+            tid = (qs.get("task") or [""])[0].strip()
+            if tid:
+                t = pub.public(tid)
+                if not t:
+                    self._json(404, {"ok": False, "error": "任务不存在（可能已过期）"})
+                else:
+                    self._json(200, {"ok": True, "task": t})
+            else:
+                self._json(200, {"ok": True, "active": pub.active()})
+        elif path == "/api/publish/screen":
+            if not self._current_user():
+                self._json(401, {"ok": False, "error": "未登录"})
+                return
+            pub, err = _publisher()
+            if not pub:
+                self._json(500, {"ok": False, "error": err})
+                return
+            qs = urllib.parse.parse_qs(self.path.split("?", 1)[1] if "?" in self.path else "")
+            tid = (qs.get("task") or [""])[0].strip()
+            img, app = pub.screen(tid)
+            if not img:
+                self._json(404, {"ok": False, "error": "还没有截图"})
+                return
+            self._send(200, img, "image/webp", {
+                "Cache-Control": "no-store",
+                "X-Current-App": urllib.parse.quote(app),
+            })
+        elif path == "/api/publish/log":
+            if not self._current_user():
+                self._json(401, {"ok": False, "error": "未登录"})
+                return
+            pub, err = _publisher()
+            if not pub:
+                self._json(500, {"ok": False, "error": err})
+                return
+            self._json(200, {"ok": True, "log": pub.recent_log(20)})
+        elif path == "/api/publish/posters":
+            if not self._current_user():
+                self._json(401, {"ok": False, "error": "未登录"})
+                return
+            pub, err = _publisher()
+            if not pub:
+                self._json(500, {"ok": False, "error": err})
+                return
+            self._json(200, {"ok": True, "posters": pub.posters()})
+        elif path == "/api/publish/poster":
+            if not self._current_user():
+                self._json(401, {"ok": False, "error": "未登录"})
+                return
+            pub, err = _publisher()
+            if not pub:
+                self._json(500, {"ok": False, "error": err})
+                return
+            qs = urllib.parse.parse_qs(self.path.split("?", 1)[1] if "?" in self.path else "")
+            fid = (qs.get("id") or [""])[0].strip()
+            p = pub.poster_file(fid) if fid else None
+            if not p:
+                self._json(404, {"ok": False, "error": "还没有这的封面"})
+                return
+            try:
+                data = p.read_bytes()
+            except OSError:
+                self._json(500, {"ok": False, "error": "封面读不出来"})
+                return
+            self._send(200, data, "image/webp",
+                       {"Cache-Control": "private, max-age=300"})
         elif path == "/api/health":
             self._json(200, {"ok": True, "kb_chunks": len(KB), "scenarios": len(SCENARIOS),
                              "has_key": bool(DEEPSEEK_API_KEY),
@@ -1891,6 +2292,152 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(200, {"ok": False, "error": err})
             else:
                 self._json(200, {"ok": True, "translated": out})
+
+        elif path == "/api/cloudphone/power":
+            if not self._current_user():
+                self._json(401, {"ok": False, "error": "未登录"})
+                return
+            ident = (data.get("id") or "").strip()
+            action = (data.get("action") or "").strip()
+            if not ident or action not in ("on", "off", "restart"):
+                self._json(400, {"ok": False, "error": "参数不对：需要 id + action(on/off/restart)"})
+                return
+            client, err = _duoplus_client()
+            if not client:
+                self._json(500, {"ok": False, "error": err})
+                return
+            try:
+                ids = [client.find(ident)["id"]]
+                fn = {"on": client.power_on, "off": client.power_off, "restart": client.restart}[action]
+                res = fn(ids)
+                DUOPLUS_CACHE["data"] = None      # 让看板下次强制拉新
+                log_event("duoplus_power", {"user": self._current_user(), "action": action,
+                                            "image_id": ids[0]})
+                self._json(200, {"ok": True, "result": res})
+            except Exception as e:
+                self._json(502, {"ok": False, "error": str(e)})
+
+        elif path == "/api/publish/prepare":
+            if not self._current_user():
+                self._json(401, {"ok": False, "error": "未登录"})
+                return
+            pub, perr = _publisher()
+            if not pub:
+                self._json(500, {"ok": False, "error": perr})
+                return
+            ident = (data.get("image_id") or "").strip()
+            fid = (data.get("file_id") or "").strip()
+            caption = (data.get("caption") or "").strip()
+            fname = (data.get("file_name") or "").strip()
+            if not ident or not fid:
+                self._json(400, {"ok": False, "error": "参数不对：需要 image_id + file_id"})
+                return
+            if not DUOPLUS_API_KEY:
+                self._json(500, {"ok": False, "error": "未配置 DUOPLUS_API_KEY"})
+                return
+            try:
+                def _caption_fn(frames, _fid=fid, _auto=bool(data.get("auto_caption", True)),
+                                _note=(data.get("note") or "").strip()):
+                    if not _auto:
+                        return {}, ""
+                    hint = "%s（素材文件 %s）" % ((data.get("hint") or "").strip(), fname)
+                    return ai_caption_from_frames(frames, note=_note, hint=hint)
+                task = pub.prepare(ident, fid, fname, caption, self._current_user(),
+                                   api_key=DUOPLUS_API_KEY, base=DUOPLUS_BASE or None,
+                                   caption_fn=_caption_fn)
+                DUOPLUS_CACHE["data"] = None          # 可能刚开机，看板下次拉新的
+                self._json(200, {"ok": True, "task": task})
+            except Exception as e:
+                self._json(409, {"ok": False, "error": str(e)})
+
+        elif path == "/api/publish/posters":
+            if not self._current_user():
+                self._json(401, {"ok": False, "error": "未登录"})
+                return
+            pub, perr = _publisher()
+            if not pub:
+                self._json(500, {"ok": False, "error": perr})
+                return
+            ident = (data.get("image_id") or "").strip()
+            if not ident:
+                self._json(400, {"ok": False, "error": "参数不对：需要 image_id"})
+                return
+            want = data.get("file_ids")
+            if not isinstance(want, list) or not want:
+                want = list(pub.posters().keys()) or []
+            want = [str(x).strip() for x in want if str(x).strip()]
+            if not want:
+                self._json(400, {"ok": False, "error": "没有要拍封面的素材"})
+                return
+            try:
+                res = pub.make_posters(ident, want)
+                DUOPLUS_CACHE["data"] = None
+                self._json(200, {"ok": True, "result": res, "posters": pub.posters()})
+            except Exception as e:
+                self._json(409, {"ok": False, "error": str(e)})
+
+        elif path == "/api/publish/confirm":
+            if not self._current_user():
+                self._json(401, {"ok": False, "error": "未登录"})
+                return
+            pub, perr = _publisher()
+            if not pub:
+                self._json(500, {"ok": False, "error": perr})
+                return
+            tid = (data.get("task") or "").strip()
+            try:
+                self._json(200, {"ok": True, "task": pub.confirm(tid)})
+            except Exception as e:
+                self._json(409, {"ok": False, "error": str(e)})
+
+        elif path == "/api/publish/retype":
+            if not self._current_user():
+                self._json(401, {"ok": False, "error": "未登录"})
+                return
+            pub, perr = _publisher()
+            if not pub:
+                self._json(500, {"ok": False, "error": perr})
+                return
+            tid = (data.get("task") or "").strip()
+            caption = (data.get("caption") or "").strip()
+            if not caption:
+                self._json(400, {"ok": False, "error": "文案是空的"})
+                return
+            try:
+                self._json(200, {"ok": True, "task": pub.retype(tid, caption)})
+            except Exception as e:
+                self._json(409, {"ok": False, "error": str(e)})
+
+        elif path == "/api/publish/cancel":
+            if not self._current_user():
+                self._json(401, {"ok": False, "error": "未登录"})
+                return
+            pub, perr = _publisher()
+            if not pub:
+                self._json(500, {"ok": False, "error": perr})
+                return
+            tid = (data.get("task") or "").strip()
+            try:
+                self._json(200, {"ok": True, "task": pub.cancel(tid)})
+            except Exception as e:
+                self._json(409, {"ok": False, "error": str(e)})
+
+        elif path == "/api/publish/caption":
+            if not self._current_user():
+                self._json(401, {"ok": False, "error": "未登录"})
+                return
+            product = (data.get("product") or "").strip()
+            note = (data.get("note") or "").strip()
+            scene = (data.get("scene") or "").strip()
+            if not product and not scene:
+                self._json(400, {"ok": False, "error": "先写点产品/卖点，AI 才有东西可写"})
+                return
+            lines, scores, err = _write_captions(scene or "", note=note,
+                                                 count=3, product=product)
+            if err:
+                self._json(502, {"ok": False, "error": err})
+            else:
+                self._json(200, {"ok": True, "captions": lines, "scores": scores})
 
         elif path == "/api/feedback":
             if not self._current_user():

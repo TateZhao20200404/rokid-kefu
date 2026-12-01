@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Rokid · 云手机</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, "Microsoft YaHei", "PingFang SC", sans-serif;
+      background: #f4f6fa; min-height: 100vh; display: flex; flex-direction: column;
+    }
+    header {
+      background: #0f1b2d; color: #fff; padding: 14px 22px;
+      display: flex; align-items: center; justify-content: space-between;
+    }
+    header h1 { font-size: 16px; font-weight: 600; }
+    header .sub { font-size: 12px; color: #9aa5bd; margin-left: 10px; }
+    header .right { display: flex; gap: 10px; align-items: center; }
+    header a, header button {
+      background: transparent; border: 1px solid #5a6a8c; color: #cdd6e8;
+      padding: 6px 14px; border-radius: 6px; cursor: pointer; font-size: 13px;
+      text-decoration: none; display: inline-block;
+    }
+    header a:hover, header button:hover { background: #2a3550; }
+    main { flex: 1; padding: 22px; max-width: 1180px; width: 100%; margin: 0 auto; }
+
+    .stats { display: flex; gap: 14px; margin-bottom: 18px; flex-wrap: wrap; }
+    .stat { background: #fff; border: 1px solid #e5e9f2; border-radius: 10px;
+      padding: 14px 18px; min-width: 150px; flex: 1; }
+    .stat .k { font-size: 12px; color: #8892a6; margin-bottom: 6px; }
+    .stat .v { font-size: 20px; font-weight: 700; color: #0f1b2d; }
+    .stat .v.small { font-size: 15px; }
+    .stat.warn { border-color: #f5d9a8; background: #fffaf0; }
+    .stat.warn .v { color: #9a6700; }
+
+    .bar { display: flex; align-items: center; justify-content: space-between;
+      margin-bottom: 12px; font-size: 13px; color: #5b6b8c; }
+    .bar .left { display: flex; align-items: center; gap: 10px; }
+    .barbtn { background: #2563eb; color: #fff; border: none; border-radius: 6px;
+      padding: 7px 16px; font-size: 13px; cursor: pointer; }
+    .barbtn:hover { background: #1d4ed8; }
+    .barbtn.ghost { background: #fff; color: #2563eb; border: 1px solid #2563eb; }
+    .barbtn.ghost:hover { background: #eef4ff; }
+    .barbtn:disabled { opacity: .55; cursor: not-allowed; }
+
+    .card { background: #fff; border: 1px solid #e5e9f2; border-radius: 10px; overflow: hidden; }
+    table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+    th, td { text-align: left; padding: 12px 14px; border-bottom: 1px solid #eef1f6; vertical-align: middle; }
+    th { background: #f8fafd; color: #5b6b8c; font-size: 12px; font-weight: 600; white-space: nowrap; }
+    tr:last-child td { border-bottom: none; }
+    tr:hover td { background: #fbfcfe; }
+    .name { font-weight: 600; color: #0f1b2d; }
+    .mono { font-family: Consolas, Menlo, monospace; font-size: 12.5px; color: #6b7793; }
+    .pill { display: inline-block; padding: 3px 10px; border-radius: 20px; font-size: 12px; font-weight: 600; }
+    .p1 { background: #e7f7ee; color: #15803d; }
+    .p2 { background: #eef1f6; color: #64748b; }
+    .p10 { background: #e6efff; color: #2563eb; }
+    .p3, .p4 { background: #fdeaea; color: #c0392b; }
+    .p12 { background: #fff2e6; color: #b45309; }
+    .p0 { background: #f3e8ff; color: #7e22ce; }
+    .days { font-size: 12px; color: #8892a6; }
+    .days.near { color: #c0392b; font-weight: 600; }
+    .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 5px; }
+    .on { background: #16a34a; } .off { background: #cbd5e1; }
+    .ops { display: flex; gap: 6px; flex-wrap: wrap; }
+    .op { border: 1px solid #d5dbe5; background: #fff; color: #4a5568; border-radius: 6px;
+      padding: 4px 10px; font-size: 12px; cursor: pointer; white-space: nowrap; }
+    .op:hover { border-color: #2563eb; color: #2563eb; background: #f5f9ff; }
+    .op:disabled { opacity: .45; cursor: not-allowed; }
+    .op.danger:hover { border-color: #dc2626; color: #dc2626; background: #fef2f2; }
+    .empty { padding: 40px; text-align: center; color: #8892a6; font-size: 13.5px; }
+    .err { background: #fef2f2; border: 1px solid #f5c2c2; color: #b91c1c;
+      padding: 10px 14px; border-radius: 8px; font-size: 13px; margin-bottom: 12px; }
+    .note { font-size: 12px; color: #8892a6; margin-top: 14px; line-height: 1.7; }
+
+    /* 截图弹层 */
+    #modal { display: none; position: fixed; inset: 0; background: rgba(15,27,45,.72);
+      z-index: 99; align-items: center; justify-content: center; padding: 24px; }
+    #modal.show { display: flex; }
+    #modal .box { background: #fff; border-radius: 12px; max-height: 100%; overflow: auto;
+      max-width: 520px; width: 100%; }
+    #modal .hd { display: flex; justify-content: space-between; align-items: center;
+      padding: 14px 18px; border-bottom: 1px solid #eef1f6; }
+    #modal .hd .t { font-size: 14px; font-weight: 600; color: #0f1b2d; }
+    #modal .hd button { border: none; background: transparent; font-size: 20px; color: #8892a6;
+      cursor: pointer; line-height: 1; }
+    #modal .bd { padding: 14px 18px 18px; }
+    #modal img { width: 100%; border-radius: 8px; border: 1px solid #eef1f6; display: block;
+      background: #f4f6fa; min-height: 120px; }
+    #modal img[src=""] , #modal img:not([src]) { display: none !important; }
+    #modal .meta { font-size: 12px; color: #8892a6; margin-top: 10px; line-height: 1.7;
+      word-break: break-word; }
+    .spin { display: inline-block; width: 13px; height: 13px; border: 2px solid #cdd6e8;
+      border-top-color: #2563eb; border-radius: 50%; animation: sp .8s linear infinite; }
+    @keyframes sp { to { transform: rotate(360deg); } }
+  </style>
+</head>
+<body>
+  <header>
+    <div><h1>Rokid · 云手机<span class="sub">DuoPlus 云机 · 状态 / 到期 / 截图 / 开关机</span></h1></div>
+    <div class="right">
+      <a href="/">💬 工作答疑</a>
+      <a href="/support">🛍️ 客服</a>
+      <a href="/script">🗣️ 达人话术</a>
+      <a href="/publish">🎬 发布</a>
+      <button id="logout">退出登录</button>
+    </div>
+  </header>
+  <main>
+    <div id="errBox"></div>
+
+    <div class="stats">
+      <div class="stat">
+        <div class="k">账户余额</div>
+        <div class="v small" id="sBalance">—</div>
+      </div>
+      <div class="stat">
+        <div class="k">云机总数</div>
+        <div class="v" id="sTotal">—</div>
+      </div>
+      <div class="stat">
+        <div class="k">运行中</div>
+        <div class="v" id="sRunning">—</div>
+      </div>
+      <div class="stat" id="sExpBox">
+        <div class="k">最近到期</div>
+        <div class="v small" id="sExpire">—</div>
+      </div>
+    </div>
+
+    <div class="bar">
+      <div class="left">
+        <button class="barbtn" id="refresh">🔄 刷新</button>
+        <label style="display:flex;align-items:center;gap:6px;cursor:pointer;">
+          <input type="checkbox" id="auto" checked> 每 60 秒自动刷新
+        </label>
+      </div>
+      <div id="stamp">—</div>
+    </div>
+
+    <div class="card">
+      <table>
+        <thead>
+          <tr>
+            <th>名称</th><th>ID</th><th>状态</th><th>系统</th><th>地区</th>
+            <th>IP</th><th>到期</th><th>HTTP</th><th>操作</th>
+          </tr>
+        </thead>
+        <tbody id="rows">
+          <tr><td colspan="9" class="empty"><span class="spin"></span> 正在读取…</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="note">
+      状态来自 DuoPlus 开放接口（每接口 1 次/秒，页面已做节流）。「开机」异步约 1～2 分钟，IP 在开机完成后出现。<br>
+      自动化操作（截图 / 点击 / 输入）需要云机处于「运行中」且 HTTP 服务为开。
+    </div>
+  </main>
+
+  <div id="modal">
+    <div class="box">
+      <div class="hd">
+        <div class="t" id="mTitle">云机截图</div>
+        <button id="mClose">×</button>
+      </div>
+      <div class="bd">
+        <img id="mImg" alt="">
+        <div class="meta" id="mMeta"></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    let timer = null;
+    let lastSig = "";
+
+    function esc(s) {
+      return String(s == null ? "" : s).replace(/[&<>"']/g, (c) =>
+        ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    }
+
+    function showError(msg) {
+      $("errBox").innerHTML = msg ? `<div class="err">⚠️ ${esc(msg)}</div>` : "";
+    }
+
+    function pill(p) {
+      const st = p.status;
+      const cls = "p" + st;
+      return `<span class="pill ${cls}">${esc(p.status_text || st)}</span>`;
+    }
+
+    function opsFor(p) {
+      const running = p.status === 1;
+      const stopped = p.status === 2;
+      return `<div class="ops">
+        <button class="op" data-act="on" data-id="${esc(p.id)}" ${running ? "disabled" : ""}>开机</button>
+        <button class="op danger" data-act="off" data-id="${esc(p.id)}" ${stopped ? "disabled" : ""}>关机</button>
+        <button class="op" data-act="restart" data-id="${esc(p.id)}" ${running ? "" : "disabled"}>重启</button>
+        <button class="op" data-act="shot" data-id="${esc(p.id)}" data-name="${esc(p.name)}" ${running ? "" : "disabled"}>截图</button>
+      </div>`;
+    }
+
+    function render(data) {
+      const phones = data.phones || [];
+      $("sBalance").textContent = data.balance || "—";
+      $("sTotal").textContent = phones.length;
+      $("sRunning").textContent = phones.filter((p) => p.status === 1).length;
+
+      let near = null;
+      phones.forEach((p) => {
+        if (p.days_left != null && (near == null || p.days_left < near.days_left)) near = p;
+      });
+      if (near) {
+        $("sExpire").textContent = `${near.expired_text}（${near.days_left} 天）`;
+        $("sExpBox").className = "stat" + (near.days_left <= 30 ? " warn" : "");
+      } else {
+        $("sExpire").textContent = "—";
+      }
+
+      if (!phones.length) {
+        if (lastSig !== "empty") {
+          lastSig = "empty";
+          $("rows").innerHTML = `<tr><td colspan="9" class="empty">账号下还没有云手机</td></tr>`;
+        }
+        return;
+      }
+      const sig = JSON.stringify(phones);
+      if (sig === lastSig) return;          // 数据没变就不重绘，避免每 60 秒闪一下
+      lastSig = sig;
+      $("rows").innerHTML = phones.map((p) => {
+        const dl = p.days_left;
+        const dcls = dl != null && dl <= 30 ? "days near" : "days";
+        return `<tr>
+          <td class="name">${esc(p.name)}</td>
+          <td class="mono">${esc(p.id)}</td>
+          <td>${pill(p)}</td>
+          <td>${esc(p.os || "")}</td>
+          <td>${esc(p.area || "")}</td>
+          <td class="mono">${esc(p.ip || "—")}</td>
+          <td>${esc(p.expired_text || "—")}<div class="${dcls}">${dl == null ? "" : "剩 " + dl + " 天"}</div></td>
+          <td><span class="dot ${p.http_on ? "on" : "off"}"></span>${p.http_on ? "开" : "关"}</td>
+          <td>${opsFor(p)}</td>
+        </tr>`;
+      }).join("");
+    }
+
+    async function load() {
+      const btn = $("refresh");
+      btn.disabled = true;
+      try {
+        const r = await fetch("/api/cloudphones", { credentials: "same-origin" });
+        if (r.status === 401) { location.href = "/login"; return; }
+        const d = await r.json();
+        if (!d.ok) { showError(d.error || "读取失败"); return; }
+        showError(d.error || "");
+        render(d);
+        $("stamp").textContent = "最后更新 " + new Date().toLocaleTimeString("zh-CN");
+      } catch (e) {
+        showError("网络错误：" + e.message);
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    async function power(id, act) {
+      const label = { on: "开机", off: "关机", restart: "重启" }[act];
+      if (!confirm(`确定要${label}云机 ${id} 吗？\n（会影响这台云机上正在跑的账号）`)) return;
+      $("stamp").textContent = `${label}中…`;
+      try {
+        const r = await fetch("/api/cloudphone/power", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "same-origin",
+          body: JSON.stringify({ id, action: act }),
+        });
+        if (r.status === 401) { location.href = "/login"; return; }
+        const d = await r.json();
+        if (!d.ok) { showError(d.error || `${label}失败`); return; }
+        showError("");
+        $("stamp").textContent = `${label}指令已下发，稍后自动刷新`;
+        setTimeout(load, 3000);
+        setTimeout(load, 12000);
+      } catch (e) {
+        showError("网络错误：" + e.message);
+      }
+    }
+
+    async function shot(id, name) {
+      $("mTitle").textContent = "云机截图 · " + (name || id);
+      $("mMeta").innerHTML = '<span class="spin"></span> 正在抓取屏幕…';
+      $("mImg").removeAttribute("src");
+      $("mImg").style.display = "none";
+      $("modal").classList.add("show");
+      try {
+        const r = await fetch("/api/cloudphone/screenshot?id=" + encodeURIComponent(id), {
+          credentials: "same-origin",
+        });
+        if (r.status === 401) { location.href = "/login"; return; }
+        if (!r.ok) {
+          let msg = "截图失败";
+          try { const j = await r.json(); msg = j.error || msg; } catch (e) {}
+          $("mMeta").textContent = "⚠️ " + msg;
+          return;
+        }
+        const blob = await r.blob();
+        $("mImg").src = URL.createObjectURL(blob);
+        $("mImg").style.display = "block";
+        const app = r.headers.get("X-Current-App") || "";
+        const at = r.headers.get("X-Captured-At") || "";
+        $("mMeta").textContent =
+          `当前界面：${app || "未知"}　抓取时间：${at || "—"}　大小：${(blob.size / 1024).toFixed(1)} KB`;
+      } catch (e) {
+        $("mMeta").textContent = "⚠️ 网络错误：" + e.message;
+      }
+    }
+
+    document.addEventListener("click", (e) => {
+      const b = e.target.closest("button[data-act]");
+      if (!b) return;
+      const act = b.dataset.act;
+      if (act === "shot") shot(b.dataset.id, b.dataset.name);
+      else power(b.dataset.id, act);
+    });
+
+    $("mClose").onclick = () => $("modal").classList.remove("show");
+    $("modal").addEventListener("click", (e) => {
+      if (e.target.id === "modal") $("modal").classList.remove("show");
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") $("modal").classList.remove("show");
+    });
+
+    $("refresh").onclick = load;
+    $("auto").onchange = (e) => {
+      if (timer) clearInterval(timer);
+      timer = e.target.checked ? setInterval(load, 60000) : null;
+    };
+
+    $("logout").onclick = async () => {
+      await fetch("/api/logout", { method: "POST", credentials: "same-origin" });
+      location.href = "/login";
+    };
+
+    load();
+    timer = setInterval(load, 60000);
+  </script>
+</body>
+</html>

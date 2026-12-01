@@ -1,2 +1,7 @@
-# 本项目为纯 Python 标准库实现，零第三方依赖，无需 pip install。
-# 该文件仅作占位说明。
+# 运行环境
+# Python 3.11+，主体代码只用标准库，无需 pip install。
+
+# 唯一软依赖：Pillow
+# 用途：TikTok 发布封面裁剪（publisher.py 的 _crop_first_cell / _crop_edit_frame / _ahash）。
+# 装法：pip install pillow
+# 不装的影响：封面不裁切、素材列表没有小图，发布主流程不受影响。

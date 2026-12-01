@@ -1,44 +1,54 @@
-# Rokid 法国达人客服 · 本地版
+# 本地客服 / 云手机 / TikTok 发布工作台
 
-> 面向 Rokid Glasses RV101 法国 TikTok 达人合作（对外身份 Tate）。
-> 纯 Python 标准库实现，零第三方依赖，`python app.py` 即可运行。
+> 一个在本机跑的 Python 服务，干三件事：
+> **Rokid 眼镜的法国达人客服答疑与话术**、**DuoPlus 云手机管理**、**TikTok 半自动发布（含自动写英文文案）**。
+>
+> 接手开发或运维，先读 **[docs/HANDOVER.md](docs/HANDOVER.md)**（系统地图 / API 备忘 / 发布流程的硬约束 / 未决问题）。
 
-## 能力
-- 账号密码登录（见 `.env`）
-- **工作答疑**：语义/TF-IDF 检索 + DeepSeek 基于原文回答，标注来源
-- **话术生成**：带「推理」的四段输出（🧠 推理 / 🇫🇷 法文 / 🇨🇳 中文对照 / 💡 使用提醒）
-- **达人跟进**：每位达人独立工作台，记录画像（平台/粉丝/评级/状态/备注）+ 持续生成话术 + 自动存档跟进历史；支持「重新生成」替换上一条、AI 识别对话存为双语记录、按状态筛选、导出 CSV
-- **话术库**：浏览/编辑/删除/存为话术库，同名自动加序号保留多版本
-- **不停迭代**：改 `kb/*.md` 后点右上角「🔄 重载知识库」，无需重启
-- **日志 + 反馈**：`logs/qa_log.jsonl`
+## 怎么跑
 
-## 快速开始
-```bash
+```powershell
 cd rokid-kefu
-copy .env.example .env      # Windows；填入 DEEPSEEK_API_KEY
+copy .env.example .env      # 第一次：填 DEEPSEEK_API_KEY、DUOPLUS_API_KEY
 python app.py
 ```
-浏览器打开 http://127.0.0.1:5000 （默认账号 tate / rokid2026）
 
-## 配置（.env）
-- `DEEPSEEK_API_KEY`：生成/答疑用（必填）
-- `DEEPSEEK_MODEL`：模型名。官方支持 `deepseek-flash`（快，推荐）或 `deepseek-v4-pro`（强，慢）
-- `EMBEDDING_API_KEY`：语义检索用（可选，不填自动用本地 TF-IDF）
-- `ADMIN_USER` / `ADMIN_PASS`：登录账号密码
+打开 <http://127.0.0.1:5000>，账号见 `.env` 的 `ADMIN_USER` / `ADMIN_PASS`（当前 `tate` / `rokid2026`）。
+同事同 WiFi 访问 `http://<本机局域网IP>:5000`（需要 `.env` 里 `HOST=0.0.0.0`）。
 
-## 知识源（kb/ 目录）
-- `00_SSOP_总纲.md` —— 规则/红线/工作流/合作模式/异议分流
-- `01_产品信息.md` —— 产品价格、功能、团队身份速查
-- `话术手册.md` —— 各场景的「法文 + 中文对照 + 使用提醒」，迭代话术的主阵地
+依赖：Python 3.11+，**只用标准库**。唯一软依赖是 Pillow，用于裁发布封面，没装则跳过裁图、功能降级。
 
-## 合作方式口径（当前）
-- **第一次合作**：先买后返（主推，达人按产品链接标价购买、达成有效销售条件后返款）或免费样品赠与（高价值达人须审批）
-- **后续合作**：首次合作顺利后，可提供资金合作（付费视频）
-- 借样回收：不考虑
+## 五个页面
+
+| 页面 | 干什么 |
+|---|---|
+| `/` 工作答疑 | 检索 `kb/*.md` 后由 DeepSeek 作答并标注来源 |
+| `/script` 话术生成 | 四段式输出（推理 / 法文 / 中文对照 / 使用提醒），带达人工作台 |
+| `/support` 客服 | 消费者问答 |
+| `/cloud` 云手机 | 12 台云机状态、余额、到期、开关机重启、实时截图 |
+| `/publish` 发布 | 选云机 + 选云盘素材（带封面）+ 写文案，自动准备到 TikTok 发布页 |
+
+## 主要模块
+
+- `app.py`：HTTP 服务、路由、知识库检索、AI 调用（DeepSeek 文本 + Qwen3-VL 看图）
+- `duoplus.py`：DuoPlus 客户端（云机 / 代理 / 云号码 / 应用市场 / 云盘 / root shell / UI 自动化），带 CLI
+- `publisher.py`：TikTok 发布编排（10 步状态机 + 封面 + 发布前自检 + 台账）
+- `copywriter.py`：英文文案生成（模板库 + 语言库 + 打分 + AI 味清洗）
+- `websearch.py`：联网检索（需 API key，没配就退回 Wikipedia）
+
+## 文案规则（重要）
+
+工作区根目录 `AGENTS.md` 有一条硬规矩：**文案类需求一律先过 humanizer**（去 AI 味）。项目内的实现是 `copywriter.humanize()`，写作规范在 `docs/tiktok-caption-guide.md`，产品口径在 `kb/caption/`。
 
 ## 数据
-- 达人跟进数据存于 `data/influencers.json`（每次保存会自动备份一份 `influencers.json.bak`）
 
-## 说明与边界
-- 生成话术只出草稿，对外发送须人工确认；系统不提供直发，仅复制。
-- `.env` 含 API Key，请勿提交或外传。
+- `data/publish_log.jsonl`：发布台账
+- `data/posters/`：素材封面
+- `data/caption_library.jsonl`：发过的文案语料
+- `data/influencers.json` / `data/customers.json`：达人 / 客户数据
+
+## 边界
+
+- 发布是「人在环」：脚本准备到发布页就停，最后一下由网页按钮确认，不做无人值守自动发
+- `.env` 含 API key，别提交、别外传
+
