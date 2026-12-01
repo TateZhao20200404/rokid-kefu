@@ -33,7 +33,7 @@ python app.py
 |---|---|
 | `app.py` | HTTP 服务（`BaseHTTPRequestHandler`）+ 全部路由 + 知识库检索 + AI 调用 + humanizer 钩子 |
 | `duoplus.py` | DuoPlus 全量客户端：云机、代理、云号码、应用市场、云盘、root shell、自动化网关；带 CLI |
-| `publisher.py` | TikTok 发布编排：10 步状态机、封面、发布前自检、台账 |
+| `publisher.py` | TikTok 发布编排：11 步状态机（phone→power→push→open→create→pick→edit→scene→publish→caption→wait）、封面、发布前自检、台账 |
 | `copywriter.py` | 文案生成：模板库 + 语言库 + 打分 + AI 味清洗 + `humanize()` |
 | `websearch.py` | 联网检索（要 API key，没有就退回 Wikipedia）+ 本地缓存 |
 | `static/*.html` | 五个页面：`index`（答疑）/`script`（话术）/`support`（客服）/`cloud`（云手机）/`publish`（发布） |
