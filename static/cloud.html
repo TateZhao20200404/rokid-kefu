@@ -23,7 +23,7 @@
       text-decoration: none; display: inline-block;
     }
     header a:hover, header button:hover { background: #2a3550; }
-    main { flex: 1; padding: 22px; max-width: 1180px; width: 100%; margin: 0 auto; }
+    main { flex: 1; padding: 22px; max-width: 1280px; width: 100%; margin: 0 auto; }
 
     .stats { display: flex; gap: 14px; margin-bottom: 18px; flex-wrap: wrap; }
     .stat { background: #fff; border: 1px solid #e5e9f2; border-radius: 10px;
@@ -31,8 +31,11 @@
     .stat .k { font-size: 12px; color: #8892a6; margin-bottom: 6px; }
     .stat .v { font-size: 20px; font-weight: 700; color: #0f1b2d; }
     .stat .v.small { font-size: 15px; }
+    .stat .hint { font-size: 12px; color: #8892a6; margin-top: 4px; line-height: 1.45; }
     .stat.warn { border-color: #f5d9a8; background: #fffaf0; }
     .stat.warn .v { color: #9a6700; }
+    .stat.bad { border-color: #f5c2c2; background: #fef2f2; }
+    .stat.bad .v { color: #c0392b; }
 
     .bar { display: flex; align-items: center; justify-content: space-between;
       margin-bottom: 12px; font-size: 13px; color: #5b6b8c; }
@@ -44,7 +47,7 @@
     .barbtn.ghost:hover { background: #eef4ff; }
     .barbtn:disabled { opacity: .55; cursor: not-allowed; }
 
-    .card { background: #fff; border: 1px solid #e5e9f2; border-radius: 10px; overflow: hidden; }
+    .card { background: #fff; border: 1px solid #e5e9f2; border-radius: 10px; overflow: auto; }
     table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
     th, td { text-align: left; padding: 12px 14px; border-bottom: 1px solid #eef1f6; vertical-align: middle; }
     th { background: #f8fafd; color: #5b6b8c; font-size: 12px; font-weight: 600; white-space: nowrap; }
@@ -60,7 +63,17 @@
     .p12 { background: #fff2e6; color: #b45309; }
     .p0 { background: #f3e8ff; color: #7e22ce; }
     .days { font-size: 12px; color: #8892a6; }
+    .days.soon { color: #9a6700; font-weight: 600; }
     .days.near { color: #c0392b; font-weight: 600; }
+    .exp { min-width: 196px; }
+    .exp-line { display: flex; align-items: baseline; gap: 6px; }
+    .exp-k { flex: none; width: 28px; font-size: 12px; color: #8892a6; }
+    .exp-sub { font-size: 12px; color: #8892a6; line-height: 1.45; margin: 1px 0 8px 34px; }
+    .exp-sub:last-child { margin-bottom: 0; }
+    .cd { font-weight: 600; color: #0f1b2d; white-space: nowrap; }
+    .cd.soon { color: #9a6700; }
+    .cd.near { color: #c0392b; }
+    .miss { color: #64748b; }
     .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 5px; }
     .on { background: #16a34a; } .off { background: #cbd5e1; }
     .ops { display: flex; gap: 6px; flex-wrap: wrap; }
@@ -98,7 +111,7 @@
 </head>
 <body>
   <header>
-    <div><h1>Rokid · 云手机<span class="sub">DuoPlus 云机 · 状态 / 到期 / 截图 / 开关机</span></h1></div>
+    <div><h1>Rokid · 云手机<span class="sub">DuoPlus 云机 · 状态 / 到期倒计时 / 截图 / 开关机</span></h1></div>
     <div class="right">
       <a href="/">💬 工作答疑</a>
       <a href="/support">🛍️ 客服</a>
@@ -124,8 +137,14 @@
         <div class="v" id="sRunning">—</div>
       </div>
       <div class="stat" id="sExpBox">
-        <div class="k">最近到期</div>
+        <div class="k">最近云机到期</div>
         <div class="v small" id="sExpire">—</div>
+        <div class="hint" id="sExpireMeta"></div>
+      </div>
+      <div class="stat" id="sProxyBox">
+        <div class="k">最近代理到期</div>
+        <div class="v small" id="sProxy">—</div>
+        <div class="hint" id="sProxyMeta"></div>
       </div>
     </div>
 
@@ -144,7 +163,7 @@
         <thead>
           <tr>
             <th>名称</th><th>ID</th><th>状态</th><th>系统</th><th>地区</th>
-            <th>IP</th><th>到期</th><th>HTTP</th><th>操作</th>
+            <th>IP</th><th>到期倒计时</th><th>HTTP</th><th>操作</th>
           </tr>
         </thead>
         <tbody id="rows">
@@ -155,7 +174,9 @@
 
     <div class="note">
       状态来自 DuoPlus 开放接口（每接口 1 次/秒，页面已做节流）。「开机」异步约 1～2 分钟，IP 在开机完成后出现。<br>
-      自动化操作（截图 / 点击 / 输入）需要云机处于「运行中」且 HTTP 服务为开。
+      云机倒计时用列表里的到期时间，按秒跳「剩 N 天 M 小时」。7 天内标红（临期），30 天内标黄。没有时间戳就显示「到期未知」。<br>
+      代理倒计时只在接口真的返回到期时间时才出现。绑了代理但没给时间，显示「到期未知」；没有代理 ID / host，显示「未绑定代理」（走机房 IP，每次开机可能变）。不会编造日期。<br>
+      自动刷新更新云机状态；代理绑定大约 10 分钟查一次，点「刷新」会立刻重查。截图 / 点击 / 输入需要云机「运行中」且 HTTP 服务为开。
     </div>
   </main>
 
@@ -203,22 +224,196 @@
       </div>`;
     }
 
+    // 与 duoplus.NEAR_SECONDS / SOON_SECONDS 一致：7 天内临期，30 天内注意。
+    function remainView(epoch, nowMs) {
+      const now = (nowMs == null ? Date.now() : nowMs) / 1000;
+      const delta = Number(epoch) - now;
+      if (!Number.isFinite(delta)) return null;
+      if (delta <= 0) return { text: "已到期", level: "near" };
+      const sec = Math.floor(delta);
+      const days = Math.floor(sec / 86400);
+      const hours = Math.floor((sec % 86400) / 3600);
+      const mins = Math.floor((sec % 3600) / 60);
+      let text;
+      if (days >= 1 && hours === 0) text = "剩 " + days + " 天";
+      else if (days >= 1) text = "剩 " + days + " 天 " + hours + " 小时";
+      else if (hours >= 1 && mins === 0) text = "剩 " + hours + " 小时";
+      else if (hours >= 1) text = "剩 " + hours + " 小时 " + mins + " 分";
+      else if (mins >= 1) text = "剩 " + mins + " 分";
+      else text = "即将到期";
+      if (sec <= 7 * 86400) {
+        return { text: text === "即将到期" ? text : "临期 · " + text, level: "near" };
+      }
+      if (sec <= 30 * 86400) return { text: text, level: "soon" };
+      return { text: text, level: "" };
+    }
+
+    function countdownHtml(epoch, title) {
+      const view = remainView(epoch);
+      if (!view) return `<span class="miss">到期未知</span>`;
+      const tip = title ? ` title="${esc(title)}"` : "";
+      const cls = view.level ? "cd " + view.level : "cd";
+      return `<span class="${cls}" data-epoch="${Number(epoch)}"${tip}>${esc(view.text)}</span>`;
+    }
+
+    function proxyLabel(px) {
+      const ip = px.ip || "";
+      const host = px.host || "";
+      const place = px.area || "";
+      let who = "";
+      if (ip && host && ip !== host) who = ip + " · " + host;
+      else who = ip || host || px.name || px.id || "";
+      if (who && place) return who + " · " + place;
+      return who || place;
+    }
+
+    function expiryCell(p) {
+      const epoch = p.expired_epoch;
+      const phoneMain = epoch == null
+        ? `<span class="miss">到期未知</span>`
+        : countdownHtml(epoch, p.expired_text || "");
+      const phoneSub = p.expired_text || (epoch == null ? "接口没返回云机到期时间" : "");
+      const px = p.proxy_expiry || {};
+      let proxyMain = "";
+      let proxySub = "";
+      if (px.state === "unbound") {
+        proxyMain = `<span class="miss">未绑定代理</span>`;
+        proxySub = "机房 IP，每次开机变化";
+      } else if (px.state === "bound" && px.expired_epoch != null) {
+        proxyMain = countdownHtml(px.expired_epoch, px.expired_text || "");
+        proxySub = proxyLabel(px);
+      } else if (px.state === "bound") {
+        proxyMain = `<span class="miss">到期未知</span>`;
+        proxySub = proxyLabel(px) || "接口没返回代理到期时间";
+      } else {
+        proxyMain = `<span class="miss" title="${esc(px.detail || "")}">读取失败</span>`;
+        proxySub = "代理信息没拿到";
+      }
+      return `<td class="exp">
+        <div class="exp-line"><span class="exp-k">云机</span>${phoneMain}</div>
+        <div class="exp-sub">${esc(phoneSub)}</div>
+        <div class="exp-line"><span class="exp-k">代理</span>${proxyMain}</div>
+        <div class="exp-sub">${esc(proxySub)}</div>
+      </td>`;
+    }
+
+    function paintStat(boxId, cdId) {
+      const box = $(boxId);
+      const cd = $(cdId);
+      if (!box || !cd) return;
+      box.classList.remove("warn", "bad");
+      if (!cd.dataset.epoch) {
+        if (box.dataset.unbound === "1") box.classList.add("warn");
+        return;
+      }
+      if (cd.classList.contains("near")) box.classList.add("bad");
+      else if (cd.classList.contains("soon") || box.dataset.unbound === "1") box.classList.add("warn");
+    }
+
+    function paintCountdowns() {
+      document.querySelectorAll("[data-epoch]").forEach((el) => {
+        if (!el.dataset.epoch) return;
+        const view = remainView(el.dataset.epoch);
+        if (!view) return;
+        el.textContent = view.text;
+        el.classList.remove("soon", "near");
+        if (view.level) el.classList.add(view.level);
+      });
+      paintStat("sExpBox", "sExpire");
+      paintStat("sProxyBox", "sProxy");
+    }
+
+    function setSummaryCountdown(id, epoch) {
+      const el = $(id);
+      if (epoch == null || epoch === "") {
+        el.removeAttribute("data-epoch");
+        return;
+      }
+      const view = remainView(epoch);
+      el.dataset.epoch = String(epoch);
+      el.textContent = view ? view.text : "—";
+      el.classList.remove("soon", "near");
+      if (view && view.level) el.classList.add(view.level);
+    }
+
+    function stablePhone(p) {
+      const copy = Object.assign({}, p);
+      delete copy.seconds_left;
+      delete copy.remain_text;
+      delete copy.remain_level;
+      delete copy.days_left;
+      if (copy.proxy_expiry) {
+        copy.proxy_expiry = Object.assign({}, copy.proxy_expiry);
+        delete copy.proxy_expiry.seconds_left;
+        delete copy.proxy_expiry.remain_text;
+        delete copy.proxy_expiry.remain_level;
+        delete copy.proxy_expiry.days_left;
+      }
+      return copy;
+    }
+
+    function renderStats(phones) {
+      let soonest = null;
+      phones.forEach((p) => {
+        if (p.expired_epoch == null) return;
+        if (soonest == null || p.expired_epoch < soonest.expired_epoch) soonest = p;
+      });
+      if (soonest) {
+        setSummaryCountdown("sExpire", soonest.expired_epoch);
+        $("sExpireMeta").textContent = [soonest.name, soonest.expired_text].filter(Boolean).join(" · ");
+      } else {
+        $("sExpire").removeAttribute("data-epoch");
+        $("sExpire").textContent = phones.length ? "到期未知" : "—";
+        $("sExpire").classList.remove("soon", "near");
+        $("sExpireMeta").textContent = phones.length ? "接口没返回云机到期时间" : "";
+      }
+      paintStat("sExpBox", "sExpire");
+
+      const rows = phones.map((p) => ({ p: p, x: p.proxy_expiry || {} }));
+      const withEpoch = rows.filter((it) => it.x.state === "bound" && it.x.expired_epoch != null);
+      const unbound = rows.filter((it) => it.x.state === "unbound");
+      const unknownExp = rows.filter((it) => it.x.state === "bound" && it.x.expired_epoch == null);
+      const failed = rows.filter((it) => it.x.state !== "bound" && it.x.state !== "unbound");
+      $("sProxyBox").dataset.unbound = unbound.length ? "1" : "";
+      if (withEpoch.length) {
+        withEpoch.sort((a, b) => a.x.expired_epoch - b.x.expired_epoch);
+        const top = withEpoch[0];
+        setSummaryCountdown("sProxy", top.x.expired_epoch);
+        const bits = [top.p.name, top.x.expired_text];
+        if (unbound.length) bits.push("另有 " + unbound.length + " 台未绑定");
+        $("sProxyMeta").textContent = bits.filter(Boolean).join(" · ");
+      } else if (unbound.length) {
+        $("sProxy").removeAttribute("data-epoch");
+        $("sProxy").textContent = unbound.length + " 台未绑定";
+        $("sProxy").classList.remove("soon", "near");
+        $("sProxyMeta").textContent = unknownExp.length
+          ? unknownExp.length + " 台已绑定，到期未知"
+          : "机房 IP，每次开机变化";
+      } else if (unknownExp.length) {
+        $("sProxy").removeAttribute("data-epoch");
+        $("sProxy").textContent = "到期未知";
+        $("sProxy").classList.remove("soon", "near");
+        $("sProxyMeta").textContent = unknownExp.length + " 台已绑定，接口没返回到期时间";
+      } else if (failed.length) {
+        $("sProxy").removeAttribute("data-epoch");
+        $("sProxy").textContent = "读取失败";
+        $("sProxy").classList.remove("soon", "near");
+        $("sProxyMeta").textContent = "代理信息没拿到";
+      } else {
+        $("sProxy").removeAttribute("data-epoch");
+        $("sProxy").textContent = "—";
+        $("sProxy").classList.remove("soon", "near");
+        $("sProxyMeta").textContent = "";
+      }
+      paintStat("sProxyBox", "sProxy");
+    }
+
     function render(data) {
       const phones = data.phones || [];
       $("sBalance").textContent = data.balance || "—";
       $("sTotal").textContent = phones.length;
       $("sRunning").textContent = phones.filter((p) => p.status === 1).length;
-
-      let near = null;
-      phones.forEach((p) => {
-        if (p.days_left != null && (near == null || p.days_left < near.days_left)) near = p;
-      });
-      if (near) {
-        $("sExpire").textContent = `${near.expired_text}（${near.days_left} 天）`;
-        $("sExpBox").className = "stat" + (near.days_left <= 30 ? " warn" : "");
-      } else {
-        $("sExpire").textContent = "—";
-      }
+      renderStats(phones);
 
       if (!phones.length) {
         if (lastSig !== "empty") {
@@ -227,12 +422,10 @@
         }
         return;
       }
-      const sig = JSON.stringify(phones);
-      if (sig === lastSig) return;          // 数据没变就不重绘，避免每 60 秒闪一下
+      const sig = JSON.stringify(phones.map(stablePhone));
+      if (sig === lastSig) return;          // 倒计时在本地跳，数据没变就不重绘
       lastSig = sig;
       $("rows").innerHTML = phones.map((p) => {
-        const dl = p.days_left;
-        const dcls = dl != null && dl <= 30 ? "days near" : "days";
         return `<tr>
           <td class="name">${esc(p.name)}</td>
           <td class="mono">${esc(p.id)}</td>
@@ -240,22 +433,26 @@
           <td>${esc(p.os || "")}</td>
           <td>${esc(p.area || "")}</td>
           <td class="mono">${esc(p.ip || "—")}</td>
-          <td>${esc(p.expired_text || "—")}<div class="${dcls}">${dl == null ? "" : "剩 " + dl + " 天"}</div></td>
+          ${expiryCell(p)}
           <td><span class="dot ${p.http_on ? "on" : "off"}"></span>${p.http_on ? "开" : "关"}</td>
           <td>${opsFor(p)}</td>
         </tr>`;
       }).join("");
+      paintCountdowns();
     }
 
-    async function load() {
+    async function load(force) {
       const btn = $("refresh");
       btn.disabled = true;
+      if (force) $("stamp").textContent = "正在刷新云机和代理到期…";
       try {
-        const r = await fetch("/api/cloudphones", { credentials: "same-origin" });
+        const r = await fetch(force ? "/api/cloudphones?refresh=1" : "/api/cloudphones", {
+          credentials: "same-origin",
+        });
         if (r.status === 401) { location.href = "/login"; return; }
         const d = await r.json();
         if (!d.ok) { showError(d.error || "读取失败"); return; }
-        showError(d.error || "");
+        showError([d.error, d.proxy_note].filter(Boolean).join("；"));
         render(d);
         $("stamp").textContent = "最后更新 " + new Date().toLocaleTimeString("zh-CN");
       } catch (e) {
@@ -333,7 +530,7 @@
       if (e.key === "Escape") $("modal").classList.remove("show");
     });
 
-    $("refresh").onclick = load;
+    $("refresh").onclick = () => load(true);
     $("auto").onchange = (e) => {
       if (timer) clearInterval(timer);
       timer = e.target.checked ? setInterval(load, 60000) : null;
@@ -346,6 +543,7 @@
 
     load();
     timer = setInterval(load, 60000);
+    setInterval(paintCountdowns, 1000);
   </script>
 </body>
 </html>

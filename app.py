@@ -84,6 +84,9 @@ DUOPLUS_API_KEY = os.environ.get("DUOPLUS_API_KEY", "").strip()
 DUOPLUS_BASE = os.environ.get("DUOPLUS_BASE", "").strip()
 DUOPLUS_CACHE = {"ts": 0.0, "data": None}
 DUOPLUS_CACHE_TTL = 8          # 列表缓存（秒）：页面自动刷新也不会把 1 QPS 打满
+# 代理绑定要逐台查 info（QPS=1）。到期时间变化慢，10 分钟内复用；点刷新会带 refresh=1 重查。
+DUOPLUS_PROXY_CACHE = {"ts": 0.0, "views": {}, "note": ""}
+DUOPLUS_PROXY_TTL = 600
 DUOPLUS_LOCK = threading.Lock()
 
 SESSIONS = {}     # token -> {"user": username, "ts": login_time}
@@ -1482,16 +1485,44 @@ def _duoplus_client():
         return None, str(e)
 
 
+def _attach_proxy_expiry(client, phones, force=False):
+    """把代理到期视图挂到每台云机上。失败只记 proxy_note，不挡云机列表。"""
+    import duoplus as dpx
+    now = time.time()
+    ids = [p.get("id") for p in phones]
+    cache = DUOPLUS_PROXY_CACHE
+    fresh = (not force and cache["views"] and now - cache["ts"] < DUOPLUS_PROXY_TTL
+             and all(i in cache["views"] for i in ids))
+    if fresh:
+        views, note = cache["views"], cache.get("note") or ""
+    else:
+        try:
+            views, note = client.collect_proxy_expiry(phones)
+        except Exception as e:
+            views = {i: dpx.proxy_expiry_view("unknown", detail=str(e)) for i in ids}
+            note = "代理到期读取失败：%s" % e
+        cache["views"] = views
+        cache["note"] = note
+        cache["ts"] = now
+    for p in phones:
+        p["proxy_expiry"] = views.get(p.get("id")) or dpx.proxy_expiry_view("unknown", detail="未读取")
+    return note
+
+
 def cloud_snapshot(force=False):
-    """{ok, balance, phones, error}；DUOPLUS_CACHE_TTL 内复用缓存。"""
+    """{ok, balance, phones, error, proxy_note}；DUOPLUS_CACHE_TTL 内复用缓存。
+
+    每台 phones[] 带 expired_epoch / remain_text（云机租约）和 proxy_expiry
+    （绑定的代理到期；没有时间戳时 expired_epoch 为 null，未绑定 state=unbound）。
+    """
     with DUOPLUS_LOCK:
         cached = DUOPLUS_CACHE["data"]
         if not force and cached and time.time() - DUOPLUS_CACHE["ts"] < DUOPLUS_CACHE_TTL:
             return cached
         client, err = _duoplus_client()
         if not client:
-            return {"ok": False, "error": err, "balance": "", "phones": []}
-        out = {"ok": True, "error": "", "balance": "", "phones": []}
+            return {"ok": False, "error": err, "balance": "", "phones": [], "proxy_note": ""}
+        out = {"ok": True, "error": "", "balance": "", "phones": [], "proxy_note": ""}
         try:
             b = client.balance()
             main = b.get("balance", "")
@@ -1504,6 +1535,11 @@ def cloud_snapshot(force=False):
         except Exception as e:
             out["ok"] = False
             out["error"] = (out["error"] + "；" if out["error"] else "") + "云机列表读取失败：%s" % e
+        if out["ok"]:
+            try:
+                out["proxy_note"] = _attach_proxy_expiry(client, out["phones"], force=force)
+            except Exception as e:
+                out["proxy_note"] = "代理到期读取失败：%s" % e
         if out["ok"] and not out["error"]:
             DUOPLUS_CACHE["data"] = out
             DUOPLUS_CACHE["ts"] = time.time()

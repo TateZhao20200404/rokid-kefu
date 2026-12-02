@@ -31,8 +31,10 @@ DuoPlus 云手机 API 客户端 · 纯 Python 标准库，零第三方依赖。
 import os
 import sys
 import json
+import math
 import time
 import uuid
+import datetime
 import argparse
 import urllib.request
 import urllib.error
@@ -202,8 +204,64 @@ class DuoPlus:
         return self._post("/api/v1/cloudPhone/update", {"images": images})
 
     def proxies(self, pagesize=100):
-        """团队代理列表。"""
+        """团队代理列表（原始分页响应，只取第一页）。"""
         return self._post("/api/v1/proxy/list", {"page": 1, "pagesize": pagesize})
+
+    def proxy_rows(self, pagesize=100):
+        """全部代理。官方示例没有到期字段，原样保留返回里的额外字段。"""
+        out, page, total_page = [], 1, 1
+        while page <= total_page and page <= 50:
+            data = self._post("/api/v1/proxy/list", {
+                "page": page,
+                "pagesize": max(1, min(int(pagesize), 100)),
+            })
+            if not isinstance(data, dict):
+                break
+            rows = data.get("list") or []
+            out.extend(r for r in rows if isinstance(r, dict))
+            total_page = int(data.get("total_page") or 1)
+            if not rows:
+                break
+            page += 1
+        return out
+
+    def collect_proxy_expiry(self, phones):
+        """给每台云机配一份代理到期视图。返回 (views, note)。
+
+        绑定关系：列表里的 proxy / proxy_id，否则代理行上的 image_id，
+        都没有再逐台查 cloudPhone/info（该接口 QPS=1，12 台大约十几秒）。
+        到期时间只认代理记录上真实返回的 expired_at 等同义字段。
+        没有代理 ID / host 不算已绑定（01/02 的机房出口 IP 不能当成代理）。
+        读失败记 unknown，不写成「未绑定」，也不编造日期。
+        """
+        notes = []
+        rows = []
+        try:
+            rows = self.proxy_rows()
+        except Exception as e:
+            notes.append("代理列表读取失败：%s" % e)
+        by_id, linked = _index_proxies(rows)
+        views = {}
+        failed = []
+        for phone in phones or []:
+            pid = phone.get("id")
+            info = None
+            if not _phone_states_proxy(phone) and pid not in linked:
+                try:
+                    info = self.phone_info(pid)
+                except Exception as e:
+                    views[pid] = proxy_expiry_view(state="unknown", detail=str(e))
+                    failed.append(phone.get("name") or pid)
+                    continue
+            row = linked.get(pid)
+            if row is None:
+                guess = _phone_proxy_id(phone, info)
+                if guess:
+                    row = by_id.get(guess)
+            views[pid] = build_proxy_expiry(phone, info, row)
+        if failed:
+            notes.append("这些云机的代理信息没读到：%s" % "、".join(str(x) for x in failed))
+        return views, "；".join(notes)
 
     def init_proxy(self, items):
         """初始化「未配置」的云机：定系统、绑代理、模拟 SIM/语言/时区。
@@ -546,14 +604,332 @@ def _as_list(v):
     return list(v or [])
 
 
-def _fmt_ts(v):
+# 7 天内标红（临期），30 天内标黄。cloud.html 的 remainView 用同一组阈值。
+NEAR_SECONDS = 7 * 86400
+SOON_SECONDS = 30 * 86400
+# 早于 2000 或晚于 2100 的数字不当成到期时间（0 / 1970 这类哨兵值）
+_EPOCH_MIN = 946684800
+_EPOCH_MAX = 4102444800
+# DuoPlus 云机 / 云号码用 expired_at。代理文档没写这个字段，同义名只是兜底，解析失败就当没有。
+_EXPIRY_KEYS = (
+    "expired_at", "expire_at", "expires_at", "expiry_at",
+    "expire_time", "expired_time", "expiry_time",
+    "end_time", "end_at", "valid_until", "valid_to",
+    "expire", "expiry",
+)
+_PROXY_LINK_KEYS = ("image_id", "phone_id", "cloud_phone_id", "bind_image_id")
+_PROXY_LINK_LIST_KEYS = ("image_ids", "phone_ids")
+
+
+def parse_epoch(v):
+    """把接口里的到期时间收成 unix 秒。认不出就返回 None，不猜一个日期。"""
+    if v is None or isinstance(v, bool):
+        return None
+    if isinstance(v, (int, float)):
+        return _epoch_from_number(v)
+    if isinstance(v, str):
+        s = v.strip()
+        if not s:
+            return None
+        try:
+            as_num = _epoch_from_number(float(s))
+        except ValueError:
+            as_num = None
+        if as_num is not None:
+            return as_num
+        return _epoch_from_text(s)
+    return None
+
+
+def _epoch_from_number(v):
     try:
-        t = int(float(v))
-    except Exception:
+        t = float(v)
+    except (TypeError, ValueError):
+        return None
+    if math.isnan(t) or math.isinf(t):
+        return None
+    for _ in range(2):          # 毫秒、微秒
+        if abs(t) >= 1e12:
+            t /= 1000.0
+        else:
+            break
+    if t < _EPOCH_MIN or t > _EPOCH_MAX:
+        return None
+    return int(t)
+
+
+def _epoch_from_text(s):
+    text = s.strip()
+    if text.endswith("Z"):
+        text = text[:-1] + "+00:00"
+    dt = None
+    try:
+        dt = datetime.datetime.fromisoformat(text)
+    except ValueError:
+        for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M", "%Y-%m-%d"):
+            try:
+                dt = datetime.datetime.strptime(text, fmt)
+                break
+            except ValueError:
+                dt = None
+    if dt is None:
+        return None
+    if dt.tzinfo is None:
+        try:
+            stamp = time.mktime(dt.timetuple())
+        except (OverflowError, ValueError, OSError):
+            return None
+    else:
+        stamp = dt.timestamp()
+    return _epoch_from_number(stamp)
+
+
+def _fmt_ts(v):
+    epoch = parse_epoch(v)
+    if epoch is None:
         return ""
-    if t > 1e12:          # 毫秒
-        t //= 1000
-    return time.strftime("%Y-%m-%d %H:%M", time.localtime(t))
+    return time.strftime("%Y-%m-%d %H:%M", time.localtime(epoch))
+
+
+def remain_info(epoch, now=None):
+    """剩余时间文案。epoch 为空返回 None。level: near / soon / ""。"""
+    if epoch is None:
+        return None
+    if now is None:
+        now = time.time()
+    delta = float(epoch) - float(now)
+    if delta <= 0:
+        return {
+            "seconds_left": int(math.floor(delta)),
+            "days_left": int(math.floor(delta / 86400.0)),
+            "text": "已到期",
+            "level": "near",
+        }
+    sec = int(math.floor(delta))
+    days = sec // 86400
+    hours = (sec % 86400) // 3600
+    mins = (sec % 3600) // 60
+    if days >= 1 and hours == 0:
+        text = "剩 %d 天" % days
+    elif days >= 1:
+        text = "剩 %d 天 %d 小时" % (days, hours)
+    elif hours >= 1 and mins == 0:
+        text = "剩 %d 小时" % hours
+    elif hours >= 1:
+        text = "剩 %d 小时 %d 分" % (hours, mins)
+    elif mins >= 1:
+        text = "剩 %d 分" % mins
+    else:
+        text = "即将到期"
+    if sec <= NEAR_SECONDS:
+        level = "near"
+        if text != "即将到期":
+            text = "临期 · " + text
+    elif sec <= SOON_SECONDS:
+        level = "soon"
+    else:
+        level = ""
+    return {
+        "seconds_left": sec,
+        "days_left": days,
+        "text": text,
+        "level": level,
+    }
+
+
+def extract_expiry(obj, depth=1):
+    """从一个字典里取出第一个能解析的到期时间。没有就 None。"""
+    if not isinstance(obj, dict):
+        return None
+    for key in _EXPIRY_KEYS:
+        if key not in obj:
+            continue
+        epoch = parse_epoch(obj.get(key))
+        if epoch is not None:
+            return epoch
+    if depth <= 0:
+        return None
+    for nest in ("expire", "expiry", "valid"):
+        child = obj.get(nest)
+        if isinstance(child, dict):
+            epoch = extract_expiry(child, depth=0)
+            if epoch is not None:
+                return epoch
+    return None
+
+
+def _clean(v):
+    if v is None or isinstance(v, bool):
+        return ""
+    s = str(v).strip()
+    if s.lower() in ("none", "null", "nil"):
+        return ""
+    return s
+
+
+def _clean_id(v):
+    s = _clean(v)
+    return "" if s == "0" else s
+
+
+def _looks_ip(s):
+    parts = str(s).split(".")
+    if len(parts) != 4:
+        return False
+    for p in parts:
+        if not p.isdigit():
+            return False
+        n = int(p)
+        if n > 255:
+            return False
+    return True
+
+
+def proxy_expiry_view(state, detail="", pid="", host="", ip="", area="", name="", epoch=None):
+    """看板用的代理到期结构。state: bound / unbound / unknown。"""
+    if ip and not _looks_ip(ip):
+        host = host or ip
+        ip = ""
+    view = {
+        "state": state,
+        "id": _clean_id(pid),
+        "name": _clean(name),
+        "host": _clean(host),
+        "ip": _clean(ip),
+        "area": _clean(area),
+        "expired_epoch": None,
+        "expired_text": "",
+        "remain_text": "",
+        "remain_level": "",
+        "seconds_left": None,
+        "days_left": None,
+        "detail": _clean(detail)[:160],
+    }
+    if state == "bound" and epoch is not None:
+        view["expired_epoch"] = int(epoch)
+        view["expired_text"] = _fmt_ts(int(epoch))
+        info = remain_info(int(epoch))
+        if info:
+            view["remain_text"] = info["text"]
+            view["remain_level"] = info["level"]
+            view["seconds_left"] = info["seconds_left"]
+            view["days_left"] = info["days_left"]
+    return view
+
+
+def _proxy_parts(*objs):
+    pid = host = ip = area = name = ""
+    for obj in objs:
+        if isinstance(obj, str):
+            pid = pid or _clean_id(obj)
+            continue
+        if not isinstance(obj, dict):
+            continue
+        pid = pid or _clean_id(obj.get("id") if obj.get("id") not in (None, "") else obj.get("proxy_id"))
+        host = host or _clean(obj.get("host"))
+        ip = ip or _clean(obj.get("ip") or obj.get("out_ip") or obj.get("exit_ip"))
+        area = area or _clean(obj.get("area") or obj.get("country"))
+        name = name or _clean(obj.get("name"))
+    return pid, host, ip, area, name
+
+
+def _proxy_is_bound(proxy):
+    """有代理 ID 或 host 才算绑定。只有出口 IP / 国家不算（机房 IP 也会带这些）。"""
+    if isinstance(proxy, str):
+        return bool(_clean_id(proxy))
+    if not isinstance(proxy, dict):
+        return False
+    if _clean_id(proxy.get("id") or proxy.get("proxy_id")) or _clean(proxy.get("host")):
+        return True
+    return False
+
+
+def _phone_states_proxy(phone):
+    return isinstance(phone, dict) and ("proxy" in phone or "proxy_id" in phone)
+
+
+def _phone_proxy_id(phone, info=None):
+    if isinstance(info, dict):
+        proxy = info.get("proxy")
+        if isinstance(proxy, dict):
+            found = _clean_id(proxy.get("id") or proxy.get("proxy_id"))
+            if found:
+                return found
+        elif isinstance(proxy, str) and _clean_id(proxy):
+            return _clean_id(proxy)
+        found = _clean_id(info.get("proxy_id"))
+        if found:
+            return found
+    if not isinstance(phone, dict):
+        return ""
+    found = _clean_id(phone.get("proxy_id"))
+    if found:
+        return found
+    proxy = phone.get("proxy")
+    if isinstance(proxy, dict):
+        return _clean_id(proxy.get("id") or proxy.get("proxy_id"))
+    if isinstance(proxy, str):
+        return _clean_id(proxy)
+    return ""
+
+
+def _linked_phone_ids(row):
+    found = []
+    if not isinstance(row, dict):
+        return found
+    for key in _PROXY_LINK_KEYS:
+        if key in row and not isinstance(row.get(key), (list, tuple)):
+            val = _clean_id(row.get(key))
+            if val:
+                found.append(val)
+    for key in _PROXY_LINK_LIST_KEYS:
+        val = row.get(key)
+        if isinstance(val, (list, tuple)):
+            found.extend(_clean_id(x) for x in val if _clean_id(x))
+        else:
+            one = _clean_id(val)
+            if one:
+                found.append(one)
+    return found
+
+
+def _index_proxies(rows):
+    by_id, linked = {}, {}
+    for row in rows or []:
+        if not isinstance(row, dict):
+            continue
+        rid = _clean_id(row.get("id"))
+        if rid and rid not in by_id:
+            by_id[rid] = row
+        for phone_id in _linked_phone_ids(row):
+            linked.setdefault(phone_id, row)
+    return by_id, linked
+
+
+def build_proxy_expiry(phone, info, row):
+    """合成一台云机的代理到期视图。info 为 None 表示没查 cloudPhone/info。"""
+    info_known = isinstance(info, dict)
+    if info_known and "proxy" in info:
+        bound = _proxy_is_bound(info.get("proxy"))
+        source = info.get("proxy")
+    elif _phone_states_proxy(phone):
+        raw = phone.get("proxy")
+        bound = _proxy_is_bound(raw) or bool(_clean_id(phone.get("proxy_id")))
+        source = raw if raw not in (None, "") else phone.get("proxy_id")
+    elif row is not None:
+        bound = True
+        source = None
+    else:
+        return proxy_expiry_view("unknown", detail="未读取")
+    if not bound:
+        return proxy_expiry_view("unbound")
+    pid, host, ip, area, name = _proxy_parts(source, row, {"id": phone.get("proxy_id")} if isinstance(phone, dict) else None)
+    epoch = extract_expiry(row) if isinstance(row, dict) else None
+    if epoch is None and isinstance(source, dict):
+        epoch = extract_expiry(source)
+    return proxy_expiry_view(
+        "bound", pid=pid, host=host, ip=ip, area=area, name=name, epoch=epoch,
+    )
 
 
 STATUS_TEXT = {
@@ -566,20 +942,16 @@ def _normalize_phone(p):
     p = dict(p)
     p["status_text"] = STATUS_TEXT.get(p.get("status"), "未知(%s)" % p.get("status"))
     p["created_text"] = _fmt_ts(p.get("created_at"))
-    p["expired_text"] = _fmt_ts(p.get("expired_at"))
-    p["days_left"] = _days_left(p.get("expired_at"))
+    epoch = parse_epoch(p.get("expired_at"))
+    info = remain_info(epoch) if epoch is not None else None
+    p["expired_epoch"] = epoch
+    p["expired_text"] = _fmt_ts(epoch) if epoch is not None else ""
+    p["days_left"] = info["days_left"] if info else None
+    p["seconds_left"] = info["seconds_left"] if info else None
+    p["remain_text"] = info["text"] if info else ""
+    p["remain_level"] = info["level"] if info else ""
     p["http_on"] = str(p.get("http_status")) == "1"
     return p
-
-
-def _days_left(v):
-    try:
-        t = int(float(v))
-    except Exception:
-        return None
-    if t > 1e12:
-        t //= 1000
-    return int((t - time.time()) // 86400)
 
 
 def decode_screenshot(raw):
@@ -681,9 +1053,10 @@ def main(argv=None):
             if not phones:
                 print("（没有云手机）")
             for p in phones:
-                print("%-8s %-16s %-6s %-14s %-10s 到期 %s（%s 天）  HTTP:%s"
+                print("%-8s %-16s %-6s %-14s %-10s 到期 %s（%s）  HTTP:%s"
                       % (p["id"], p["name"], p["status_text"], p["os"], p["area"],
-                         p["expired_text"], p["days_left"], "on" if p["http_on"] else "off"))
+                         p["expired_text"] or "未知", p["remain_text"] or "未知",
+                         "on" if p["http_on"] else "off"))
             return 0
 
         if args.cmd == "balance":
@@ -691,15 +1064,20 @@ def main(argv=None):
             return 0
 
         if args.cmd == "proxies":
-            data = client.proxies()
-            rows = data.get("list") or []
+            rows = client.proxy_rows()
             if not rows:
                 print("（没有代理）")
             for it in rows:
-                print("%-8s %-16s %-6s %-10s %s"
+                epoch = extract_expiry(it)
+                if epoch is None:
+                    exp = "到期未返回"
+                else:
+                    info = remain_info(epoch)
+                    exp = "到期 %s（%s）" % (_fmt_ts(epoch), info["text"] if info else "未知")
+                print("%-8s %-16s %-6s %-10s %-16s %s"
                       % (it.get("id"), it.get("host"), it.get("port"),
                          it.get("area") or it.get("country") or "-",
-                         it.get("name") or ""))
+                         it.get("name") or "", exp))
             return 0
         if args.cmd == "apps":
             for it in (client.apps().get("list") or []):

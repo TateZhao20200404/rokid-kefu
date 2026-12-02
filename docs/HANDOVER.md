@@ -41,7 +41,7 @@ python app.py
 ### 三条主链路
 
 1. **答疑 / 话术**：`kb/*.md` → 检索（有 EMBEDDING key 走语义，否则 TF-IDF）→ DeepSeek 出答案 → 页面标注来源。改完 kb 点右上「🔄 重载知识库」，不用重启。
-2. **云手机管理**：`/cloud` 页面 → `cloud_snapshot()`（8 秒缓存）→ 余额 / 12 台机状态 / 开关机 / 重启 / 截图。
+2. **云手机管理**：`/cloud` 页面 → `cloud_snapshot()`（8 秒缓存）→ 余额 / 12 台机状态 / 云机与代理到期倒计时 / 开关机 / 重启 / 截图。代理绑定另有 10 分钟缓存，点页面「刷新」会重查。
 3. **TikTok 半自动发布**：`/publish` 页面 → 选云机 + 选云盘素材（带封面）→ 后台跑 `publisher._run()` 到「发布页已就绪」→ 人在网页上点「确认发布」→ `_do_post()` 代点 Post → 写台账。
 
 ---
@@ -58,6 +58,7 @@ python app.py
 | `POST /api/v1/cloudPhone/command` | **root shell** | 单条命令上限 **1024 字符**；返回 `{id:{success,content,message}}`。已在 `duoplus.shell()` 封装 |
 | `POST /api/v1/proxy/add` | 加代理 | body 外层是 `{"proxy_list":[{...}]}`；要 host/port/user/password/protocol/type/name/area |
 | `POST /api/v1/proxy/check` | 验代理 | 返回出口 ip/country/region/city/timezone，加之前先验 |
+| 代理到期 | `proxy/list` 的每条，或 `cloudPhone/info` 的 `proxy` | 这两处的文档都**没有**到期字段。看板只读返回里的 `expired_at`（及 `expire_at` / `expire_time` 等同义字段）；没有就显示「到期未知」，不编造。没有代理 ID / host 视为未绑定 |
 | `POST /api/v1/cloudNumber/numberList` | 云号码列表 | 每个号码带最近一条 `verification_code` |
 | `POST /api/v1/cloudNumber/smsList` | 号码短信 | 字段名是 `number_id` |
 | `POST /api/v1/app/list` / `app/install` | 应用市场装 App | 云机**必须运行中**才能装，关机报「还未挂载」 |
@@ -217,6 +218,15 @@ a.ui_state(); a.click(text="TikTok"); a.tap(500, 700); a.back()
 ```
 
 ---
+
+## 最近变更（2026-12-02 · 云机 / 代理到期倒计时）
+
+`/cloud` 和 `GET /api/cloudphones` 现在对每台云机给出两段剩余时间，页面按到期时刻每秒刷新：
+
+- **云机租约**：沿用列表里的 `expired_at`（unix 秒，也认日期字符串）。文案像「剩 23 天 4 小时」。7 天内标红并加「临期」，30 天内标黄。没有时间戳显示「到期未知」。
+- **代理 / IP**：先拉 `proxy/list`。列表没带绑定关系时，再逐台查 `cloudPhone/info`（QPS=1，12 台要十几秒，结果缓存 10 分钟；点「刷新」带 `refresh=1` 会重查）。有真实到期字段才倒计时；绑了但没给时间显示「到期未知」；没有代理 ID / host 显示「未绑定代理」（机房 IP，每次开机可能变）。不把云机自己的 `expired_at` 当成代理到期，也不编造日期。
+
+`python duoplus.py list` 的到期括号改成同一套剩余时间文案；`python duoplus.py proxies` 在接口没返回到期时间时打印「到期未返回」。
 
 ## 最近变更（2026-12-02）
 
