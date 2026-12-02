@@ -2,7 +2,7 @@
 
 给下一个接手的人 / 模型。读这一份 + `AGENTS.md` 就够开工，剩下的细节在代码 docstring 和三份主题文档里。
 
-最后更新：2026-12-01
+最后更新：2026-12-02
 
 ---
 
@@ -76,7 +76,7 @@ python app.py
 
 ---
 
-## 发布流程的硬约束（最贵的八条经验）
+## 发布流程的硬约束（最贵的十一条经验）
 
 改 `publisher.py` 之前先看这几条，每一条都是踩过坑换来的：
 
@@ -134,6 +134,42 @@ python app.py
 
 ---
 
+## 发布任务的状态机（接手第一件要知道的事）
+
+任务存在 `data/publish_tasks.json`（进程重启读回），页面上只显示「当前该处理的那一条」。状态和对应动作：
+
+| state | 含义 | 该做什么 |
+|---|---|---|
+| `running` | 后台线程在跑 11 步 | 等；超过 10 分钟不动就去看 `publish_shots/` 最新截图 |
+| `ready` | 停在发布页，等人工确认 | 看实时画面，点「确认发布」→ `POST /api/publish/confirm` |
+| `posting` | 已点 Post，正在核实 | 等；卡住超过 2 分钟说明网关断了，看截图 |
+| `posted` | Profile 里核对到这条 | 完成。台账 `data/publish_log.jsonl` 有 `verified: true` |
+| `unverified` | 点了 Post，但 Profile 没核对上 | **人工去账号 Profile 看一眼**；不自动重发（怕重复发） |
+| `interrupted` | 进程重启时还在跑，线程没了 | 页面点「重跑这条」→ `POST /api/publish/resume`；云机可能还停在 TikTok 里，重跑会自己清理 |
+| `canceled` | 人工取消，已退桌面 | 无 |
+| `failed` | 某一步失败 | 读 `error` + 对应截图；修好再重新 prepare |
+
+**页面对应接口**：`GET /api/publish/status`（不带 `task` 返回当前要处理的那条）、`?task=<id>` 查单条；`POST /api/publish/prepare | confirm | retype | cancel | resume`；`GET /api/publish/screen?task=<id>` 取实时截图。
+
+**一条任务同时只允许一条在跑**（`busy()` 只算 running/ready/posting），`prepare` 撞上会返回 409 并告诉你哪条卡着。
+
+---
+
+## 接手第一步（自检，30 秒）
+
+```powershell
+cd D:\3-项目\保行天下\客服系统\rokid-kefu
+python -c "import app, publisher, duoplus, copywriter; print('imports ok')"
+python duoplus.py balance                  # 平台通不通、余额
+python duoplus.py list                     # 12 台机状态（都该是「已关机」）
+curl http://127.0.0.1:5000/api/health      # 服务在不在
+```
+
+服务没起来就 `python app.py`（后台跑，日志重定向到 `_srv.log`，该文件已在 `.gitignore`）。
+改完 `publisher.py` 记得杀旧进程再起，Python 不会热加载。
+
+---
+
 ## 交接注意
 
 - **不要提交** `.env`、`data/`、`logs/`（`.gitignore` 已排除）
@@ -179,3 +215,17 @@ c.shell(p["id"], "getprop ro.product.model; id -u")   # root shell，自动切�
 a = c.agent(p)                           # 自动化网关
 a.ui_state(); a.click(text="TikTok"); a.tap(500, 700); a.back()
 ```
+
+---
+
+## 最近变更（2026-12-02）
+
+这轮把「不盯着也能安全干活」的三处缺口补上了，改的都是 `publisher.py`：
+
+1. **任务落盘**：`_tasks` 原来纯内存，服务一重启「等你确认」的任务就消失。现在每次状态变化写 `data/publish_tasks.json`，启动 `_load_tasks()` 读回；`running`→`interrupted`（可重跑）、`posting`→`unverified`（只能人工核实，不自动重发）。
+2. **发布成功判据改成最终状态**：`_do_post()` 点完 Post 后调 `_verify_posted()` 进 Profile 点开最新一条，把界面文案和任务文案归一化比对；对上记 `posted`，对不上记 `unverified` 并留 `*-verify-profile.webp` / `*-verify-video.webp`。
+3. **推送落地校验**：`push` 步骤推完用 `client.shell()` 跑 `ls /sdcard/DCIM/Camera`（`_file_on_device()`）确认文件真在，找不到就停——`pushFiles` 的 success 不可信（推 `/data/misc/google` 时返回过 success 但文件不存在）。
+
+配套改动：`publisher.py` 补 `import re`；`_ensure_client()` / `_ensure_agent()` 让重启后的 `ready` 任务仍能确认（要求云机在运行中）；`duoplus.py` 的 `shell()` 自动按 900 字符切块；`POST /api/publish/resume` 新增；`publish.html` 加 `interrupted` / `unverified` 两种状态的横幅和「重跑这条」按钮。
+
+已知边界：核对只认 Profile 最新一条，两条文案完全相同时会误判为已发布；`unverified` 不自动补发。

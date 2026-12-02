@@ -3,7 +3,7 @@
 > 一个在本机跑的 Python 服务，干三件事：
 > **Rokid 眼镜的法国达人客服答疑与话术**、**DuoPlus 云手机管理**、**TikTok 半自动发布（含自动写英文文案）**。
 >
-> 接手开发或运维，先读 **[docs/HANDOVER.md](docs/HANDOVER.md)**（系统地图 / API 备忘 / 发布流程的硬约束 / 未决问题）。
+> 接手开发或运维，先读 **[docs/HANDOVER.md](docs/HANDOVER.md)**：系统地图 / API 备忘 / 发布任务状态机 / 11 条硬约束 / 自检命令 / 未决问题 / 最近变更。
 
 ## 怎么跑
 
