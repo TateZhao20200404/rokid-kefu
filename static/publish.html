@@ -388,7 +388,7 @@
       } catch (e) { /* 网络抖一下不打断 */ }
     }
 
-    const STATE_TEXT = { running: "执行中", ready: "等你确认", posting: "正在发布", posted: "已发布", failed: "失败", canceled: "已取消" };
+    const STATE_TEXT = { running: "执行中", ready: "等你确认", posting: "正在发布", posted: "已发布", failed: "失败", canceled: "已取消", interrupted: "被中断", unverified: "已点发布 · 未核实" };
     const ICON = { ok: "✓", fail: "✕", running: "◐", pending: "○" };
 
     function render(t) {
@@ -426,6 +426,8 @@
       }
 
       let banner = "";      if (t.state === "failed") banner = `<div class="err">⚠️ ${esc(t.error || "失败")}</div>`;
+      else if (t.state === "interrupted") banner = `<div class="warnbox">⏸ 这条在「${esc((t.steps || []).filter((s) => s.state === "running").map((s) => s.label).join("、") || "执行中")}」这一步被进程重启打断了，线程已经没了。云机可能还停在 TikTok 里，点下面「重跑这条」从头再来，或先看一眼实时画面。</div>`;
+      else if (t.state === "unverified") banner = `<div class="warnbox">❓ 上次点完 Post 后进程断了，没法确认是否真的发出。去账号 Profile 看一眼最新视频：有就手动记一下，没有再重发。${t.error ? "<br>" + esc(t.error) : ""}</div>`;
       else if (t.state === "ready") banner = `<div class="okbox">✅ 已停在发布页。看一眼右边的实时画面 —— 文案、封面、音乐、隐私都对的话，点「确认发布」。</div>`;
       else if (t.state === "posted") banner = `<div class="okbox">🚀 ${esc(t.verdict || "已点发布")}</div>`;
       else if (t.state === "canceled") banner = `<div class="warnbox">已取消，脚本退回桌面，没有发布任何内容。</div>`;
@@ -437,6 +439,8 @@
         btns.push(`<button class="btn" id="okBtn">确认发布</button>`);
         btns.push(`<button class="btn ghost" id="retypeBtn">重新填文案</button>`);
         btns.push(`<button class="btn gray" id="cancelBtn">取消</button>`);
+      } else if (t.state === "interrupted") {
+        btns.push(`<button class="btn" id="resumeBtn">重跑这条</button>`);
       } else if (t.state === "running" || t.state === "posting") {
         btns.push(`<button class="btn gray" id="cancelBtn">取消</button>`);
       }
@@ -460,6 +464,19 @@
     }
 
     function wire(t) {
+      const rs = $("resumeBtn");
+      if (rs) rs.onclick = async () => {
+        if (!confirm("这条上次被进程重启打断了。重跑会从第一步开始，第二次推送同一条素材不会重复发。")) return;
+        rs.disabled = true;
+        try {
+          const { d } = await api("/api/publish/resume", {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ task: taskId }),
+          });
+          if (!d.ok) { showErr(d.error || "重跑失败"); rs.disabled = false; }
+          else { lastShotTs = 0; startPoll(); render(d.task); }
+        } catch (e) { showErr(e.message); rs.disabled = false; }
+      };
       const ok = $("okBtn");
       if (ok) ok.onclick = async () => {
         if (!confirm("确认发布这条到 TikTok？\n这条会真实发出，账号所有人都能看到。")) return;

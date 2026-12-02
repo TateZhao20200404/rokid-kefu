@@ -12,6 +12,7 @@
 import json
 import hashlib
 import os
+import re
 import threading
 import time
 import uuid
@@ -44,6 +45,64 @@ STEPS = [
 
 _tasks = {}
 _lock = threading.RLock()
+
+# 任务落盘：进程重启后「做到哪一步、卡在哪」要能从文件读回来。
+# TikTok 发布最怕的是「已经跑到发布页等人确认，服务一重启任务就没了」——
+# 内存里的东西不算记录（见 docs/AI三项能力 第一步第 4 条）。
+TASK_STORE = DATA_DIR / "publish_tasks.json"
+_KEEP = (
+    "id", "user", "state", "image_id", "phone_name", "file_id", "file_name",
+    "caption", "caption_auto", "caption_typed", "caption_actual", "caption_ok",
+    "scene", "scene_tags", "suggestions", "scores", "pick_check",
+    "error", "verdict", "created", "updated", "steps",
+)
+# 这些状态意味着「线程已经不在了」，重启后要降级成能人工处理的状态
+_DEAD_STATES = {"running": "interrupted", "posting": "unverified"}
+
+
+def _save_tasks():
+    """把任务写进 JSON。调用点都在 _lock 里或状态刚变的时候，够用就好。"""
+    try:
+        DATA_DIR.mkdir(parents=True, exist_ok=True)
+        with _lock:
+            rows = []
+            for t in _tasks.values():
+                row = {k: t.get(k) for k in _KEEP}
+                row["stop"] = False
+                rows.append(row)
+        tmp = TASK_STORE.with_suffix(".tmp")
+        tmp.write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
+        tmp.replace(TASK_STORE)
+    except OSError:
+        pass
+
+
+def _load_tasks():
+    """启动时把上次的任务读回来。只有 ready 的能继续确认，其余降级。"""
+    try:
+        rows = json.loads(TASK_STORE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return
+    if not isinstance(rows, list):
+        return
+    for row in rows[-30:]:
+        if not isinstance(row, dict) or not row.get("id"):
+            continue
+        task = _new_task(row.get("image_id") or "", row.get("file_id") or "",
+                         row.get("file_name") or "", row.get("caption") or "",
+                         row.get("user") or "")
+        for k in _KEEP:
+            if k in row and k != "id":
+                task[k] = row[k]
+        task["id"] = row["id"]
+        st = task.get("state")
+        if st in _DEAD_STATES:
+            task["state"] = _DEAD_STATES[st]
+            task["error"] = task.get("error") or (
+                "进程重启时这条还在 %s，线程已经没了；去 TikTok 看了一眼再决定" % st)
+        task["_client"] = None
+        task["_agent"] = None
+        _tasks[task["id"]] = task
 
 
 # ---------------- 任务对象 ----------------
@@ -79,6 +138,9 @@ def _new_task(image_id, file_id, file_name, caption, user):
     }
 
 
+_load_tasks()   # 必须在 _new_task 之后：读回任务要用它建对象
+
+
 def _step(task, key, state, detail=None):
     with _lock:
         for s in task["steps"]:
@@ -88,6 +150,7 @@ def _step(task, key, state, detail=None):
                     s["detail"] = detail
                 s["ts"] = time.time()
         task["updated"] = time.time()
+    _save_tasks()
 
 
 def _public(task):
@@ -109,11 +172,26 @@ def get(tid):
         return _tasks.get(tid)
 
 
-def active():
-    """当前占用中的任务（一条一条来：同一时间只允许一个）。"""
+_BUSY = ("running", "ready", "posting")
+
+
+def busy():
+    """真正占着云机的任务（只允许一个）。"""
     with _lock:
         for t in _tasks.values():
-            if t["state"] in ("running", "ready", "posting"):
+            if t["state"] in _BUSY:
+                return _public(t)
+    return None
+
+
+def active():
+    """页面上该显示的那一条：先看占用中的，再看需要人工处理的中断/未核实。"""
+    t = busy()
+    if t:
+        return t
+    with _lock:
+        for t in _tasks.values():
+            if t["state"] in ("interrupted", "unverified"):
                 return _public(t)
     return None
 
@@ -342,11 +420,11 @@ def prepare(image_id, file_id, file_name, caption, user, api_key, base=None, cap
     caption_fn(frames) -> ({"scene","tags","captions"}, err)：给了文案就不调用；
     没给文案时用它「看画面写文案」，frames 是编辑页的几张截图（webp bytes）。
     """
+    cur = busy()
+    if cur:
+        raise RuntimeError("已有一个任务在进行（%s / %s），先把那条发完或取消"
+                           % (cur["id"], cur.get("phone_name") or cur["image_id"]))
     with _lock:
-        busy = active()
-        if busy:
-            raise RuntimeError("已有一个任务在进行（%s / %s），先把那条发完或取消"
-                               % (busy["id"], busy.get("phone_name") or busy["image_id"]))
         import duoplus
         client = duoplus.DuoPlus(api_key=api_key, base=base)
         task = _new_task(image_id, file_id, file_name, caption, user)
@@ -354,12 +432,13 @@ def prepare(image_id, file_id, file_name, caption, user, api_key, base=None, cap
         task["_caption_fn"] = caption_fn
         _tasks[task["id"]] = task
         _purge()
+    _save_tasks()
     threading.Thread(target=_run, args=(task,), daemon=True).start()
     return _public(task)
 
 
 def _run(task):
-    client = task["_client"]
+    client = _ensure_client(task)
     try:
         # 1) 选定云机
         _step(task, "phone", "running")
@@ -394,7 +473,12 @@ def _run(task):
             raise RuntimeError("素材下发失败：%s" % (fail[0].get("err") or fail[0]))
         if not (res.get("success") or []):
             raise RuntimeError("素材下发没有成功回执：%s" % json.dumps(res, ensure_ascii=False)[:200])
-        _step(task, "push", "ok", "已放入 /sdcard/DCIM/Camera")
+        # 回执不等于落地：同一个接口推别的目录时返回过 success 但文件根本不存在。
+        # 这里必须去设备上看一眼，否则后面拍照/发布都会拿错素材。
+        if not _file_on_device(client, phone["id"], task["file_name"]):
+            raise RuntimeError("素材没落到 /sdcard/DCIM/Camera（接口说成功，目录里没有 %s）"
+                               % task["file_name"])
+        _step(task, "push", "ok", "已放入 /sdcard/DCIM/Camera 并核实")
         # 媒体库要时间扫到新文件；太早打开相册第一格还是上一段视频（会串图/发错）
         # 实测 15 秒够，8 秒偶尔还是会看到旧的
         time.sleep(15)
@@ -662,6 +746,33 @@ def retype(tid, caption):
 
 
 # ---------------- 确认 / 取消 ----------------
+def _ensure_client(task):
+    """重启后任务里没有 client 对象，按 .env 现开一个。"""
+    client = task.get("_client")
+    if client is None:
+        import duoplus
+        client = duoplus.DuoPlus()
+        with _lock:
+            task["_client"] = client
+    return client
+
+
+def _ensure_agent(task):
+    """同上，agent 也是进程内的对象，重启后要重建。"""
+    agent = task.get("_agent")
+    if agent is None:
+        client = _ensure_client(task)
+        phone = client.find(task["image_id"])
+        if phone.get("status") != 1 or not phone.get("ip"):
+            raise RuntimeError("云机现在不在运行中（%s），没法代点发布"
+                               % phone.get("status_text"))
+        agent = client.agent(phone)
+        with _lock:
+            task["_agent"] = agent
+            task["phone_name"] = phone.get("name") or task.get("phone_name") or ""
+    return agent
+
+
 def confirm(tid):
     task = get(tid)
     if not task:
@@ -670,18 +781,106 @@ def confirm(tid):
         raise RuntimeError("还没准备好（当前状态 %s）" % task["state"])
     with _lock:
         task["state"] = "posting"
+    _save_tasks()
     threading.Thread(target=_do_post, args=(task,), daemon=True).start()
+    return _public(task)
+
+
+def _file_on_device(client, pid, name, timeout=40):
+    """去设备上确认文件真的在相机目录里。接口回执不算数。"""
+    stem = (name or "").rsplit(".", 1)[0][:40]
+    if not stem:
+        return True
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        try:
+            out = client.shell([pid], "ls /sdcard/DCIM/Camera 2>/dev/null")
+            content = (out.get(pid) or {}).get("content") or ""
+            if stem in content:
+                return True
+        except Exception:
+            pass
+        time.sleep(5)
+    return False
+
+
+def _norm_text(s):
+    s = (s or "").lower()
+    s = re.sub(r"[^a-z0-9 ]+", " ", s)
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def _verify_posted(task, agent, tries=3):
+    """去 Profile 找最新一条，把界面上的文案和本任务的文案比。
+
+    界面动作（回到 For You、发布页关闭）不能当成功判据：上传失败、账号掉线、
+    被风控拦下时界面也会退回去。只有「账号里真的出现这条」才算发出去。
+    返回 (ok, 说明)。
+    """
+    want = _norm_text(task.get("caption") or "")
+    if len(want) < 12:
+        return False, "文案太短，没法据此核对"
+    head = want[:28]
+    note = "没打开 Profile"
+    for i in range(tries):
+        try:
+            # 可能被别的 App 抢了前台（点错、系统弹窗），先确保在 TikTok 里
+            if TIKTOK_PKG not in (task.get("current_app") or ""):
+                agent.home()
+                time.sleep(1.5)
+                _click_any(agent, {"text": "TikTok"}, {"content_desc": "TikTok"}, wait_after=6000)
+            text = _ensure_feed(agent, task, tries=4)
+            ok, _ = _click_any(agent, {"content_desc": "Profile"}, {"text": "Profile"},
+                               wait_after=6000)
+            if not ok:
+                agent.tap(910, 955, wait_after=6000)
+            text = _snap(task, agent, save=(i == 0), tag="verify-profile")
+            if "Followers" not in text and "Likes" not in text:
+                note = "进不去 Profile"
+                time.sleep(4)
+                continue
+            # 网格第一格 = 最新一条
+            agent.tap(167, 547, wait_after=6000)
+            text = _snap(task, agent, save=(i == 0), tag="verify-video")
+            got = _norm_text(text)
+            if head in got:
+                _ensure_feed(agent, task, tries=3)
+                return True, "Profile 最新一条的文案对上了"
+            note = "最新一条的文案对不上：界面里没找到「%s…」" % head[:20]
+            _ensure_feed(agent, task, tries=3)
+        except Exception as e:
+            note = "核对时出错：%s" % (str(e)[:80] or e.__class__.__name__)
+        time.sleep(4)
+    return False, note
+
+
+def resume(tid):
+    """重跑一条被进程重启打断的任务（只对 interrupted 开放）。"""
+    task = get(tid)
+    if not task:
+        raise RuntimeError("任务不存在")
+    if task["state"] != "interrupted":
+        raise RuntimeError("只有中断的任务能重跑（当前 %s）" % task["state"])
+    busy = active()
+    if busy and busy["id"] != tid:
+        raise RuntimeError("已有一个任务在进行（%s）" % busy["id"])
+    with _lock:
+        task["state"] = "running"
+        task["stop"] = False
+        task["error"] = ""
+        for s in task["steps"]:
+            if s["state"] == "running":
+                s["state"] = "pending"
+    _save_tasks()
+    threading.Thread(target=_run, args=(task,), daemon=True).start()
     return _public(task)
 
 
 def _do_post(task):
     agent = task.get("_agent")
-    client = task.get("_client")
     try:
         if not agent:
-            agent = client.agent(client.find(task["image_id"]))
-            with _lock:
-                task["_agent"] = agent
+            agent = _ensure_agent(task)
         text = _snap(task, agent)
         # 「Music Usage Confirmation」有两种界面：发布页底部的那一行（可以点出说明页），
         # 以及它自己的说明页（只有一个返回箭头）。踩过坑：点底部那行文字会跳进说明页，
@@ -718,17 +917,26 @@ def _do_post(task):
         low = (text or "").lower()
         left = ("Drafts" not in text) and ("Music Usage Confirmation" not in text)
         if "For You" in text and left:
-            verdict = "已发布：TikTok 回到 For You，发布页已关闭"
+            verdict = "已点 Post，发布页已关闭"
         elif left:
             verdict = "已点 Post，发布页已关闭（视频可能还在上传）"
         elif "your video" in low or "being posted" in low or "uploading" in low:
             verdict = "已提交，界面上还在上传中"
         else:
             verdict = "仍停在发布页，没点上或被弹窗拦住 —— 去 Profile 看一眼"
+
+        # 界面动作不算成功判据。去 Profile 找最新一条，文案对得上才算发出去。
+        verified, detail = _verify_posted(task, agent)
+        if verified:
+            verdict = verdict + "；Profile 已确认"
+            final = "posted"
+        else:
+            verdict = verdict + "；Profile 没核对上（%s）" % detail
+            final = "unverified"
         with _lock:
             task["verdict"] = verdict
         _step(task, "wait", "ok", verdict)
-        _finish(task, "posted", "")
+        _finish(task, final, "" if verified else detail)
         _log({
             "ts": time.strftime("%Y-%m-%d %H:%M:%S"),
             "task": task["id"], "user": task["user"],
@@ -736,6 +944,7 @@ def _do_post(task):
             "file_id": task["file_id"], "file_name": task["file_name"],
             "caption": task["caption"], "caption_actual": task["caption_actual"],
             "caption_ok": task["caption_ok"], "verdict": verdict,
+            "state": final, "verified": bool(verified), "verify": detail,
             "template": ((task["scores"] or [{}])[0] or {}).get("tag"),
             "shot": "%s-posted.webp" % task["id"],
         })
@@ -785,7 +994,8 @@ def _finish(task, state, error):
         if error:
             task["error"] = error
         task["updated"] = time.time()
-    # 一轮跑完，顺手把云盘里还没封面的素材补上（后台线程，遇到新任务就让路）
+    # 一轮跑完先落盘，再补封面（补封面是后台线程，可能跑很久，不能让它影响记录）
+    _save_tasks()
     if state in ("posted", "canceled"):
         try:
             autofill_posters(task.get("image_id"))

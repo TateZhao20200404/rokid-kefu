@@ -88,6 +88,9 @@ python app.py
 6. **Gboard 会偷偷纠错**：输入 `rig` 可能变成 `right`，所以回读校验必须做，不能假设输入等于写入。
 7. **TikTok 会恢复上次停留的页面**，包括草稿页和创作流程。`_ensure_feed()` 用「点左上角返回箭头 `(83, 97)` → 遇 Discard 弹窗就点掉」的配方退回 For You，最多 8 次；停在 Profile 页时点 Home 即可。
 8. **`_do_post` 的判定不能用占位符**：填了文案后 `Add description` 必然消失，用它判断会误报"已离开发布页"。现在的判定是 `left = ("Drafts" not in text) and ("Music Usage Confirmation" not in text)`。
+9. **界面动作不算发布成功**：回到 For You、发布页关闭，都可能是上传失败或风控拦下。`_verify_posted()` 会进 Profile 点开最新一条，把界面上的文案和本任务的文案归一化后比对：对上记 `posted`，对不上记 `unverified` 并留 `verify-*.webp`。
+10. **接口回执不等于文件落地**：`pushFiles` 对 `/data/misc/google` 返回 success 但文件根本不存在。`push` 步骤推完必须 `ls /sdcard/DCIM/Camera`（`_file_on_device()`）核实，没有就停。
+11. **任务要落盘**：`_tasks` 只在内存里，服务一重启「等你确认」的任务就没了。现在每次状态变化写 `data/publish_tasks.json`，启动读回；`interrupted` 可在页面上「重跑这条」，`unverified` 只能人工核实（不自动重发，避免重复发布）。
 
 ---
 
@@ -95,8 +98,9 @@ python app.py
 
 | 路径 | 内容 |
 |---|---|
-| `publish_log.jsonl` | 发布台账，一行一条。字段：`ts / task / user / image_id / phone_name / file_id / file_name / caption / template / state / verdict / error / pick_check` |
-| `publish_shots/*.webp` | 每一步的截图和最终截图，排查靠它 |
+| `publish_log.jsonl` | 发布台账，一行一条。字段：`ts / task / user / image_id / phone_name / file_id / file_name / caption / template / state / verdict / verified / verify / error / pick_check` |
+| `publish_tasks.json` | 任务快照（重启后读回：`running`→`interrupted` 可重跑、`posting`→`unverified` 要人工去 Profile 看） |
+| `publish_shots/*.webp` | 每一步的截图和最终截图，排查靠它；`*-verify-profile.webp` / `*-verify-video.webp` 是发布后核对的证据 |
 | `posters/<file_id>.webp` + `index.json` | 素材封面（t≈0 帧），页面素材列表的小图标 |
 | `caption_library.jsonl` | 发布成功的文案语料，写新文案时当范例（改过的优先） |
 | `search_cache.json` | 联网检索缓存，TTL 7 天 |

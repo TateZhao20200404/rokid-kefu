@@ -2390,6 +2390,20 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as e:
                 self._json(409, {"ok": False, "error": str(e)})
 
+        elif path == "/api/publish/resume":
+            if not self._current_user():
+                self._json(401, {"ok": False, "error": "未登录"})
+                return
+            pub, perr = _publisher()
+            if not pub:
+                self._json(500, {"ok": False, "error": perr})
+                return
+            tid = (data.get("task") or "").strip()
+            try:
+                self._json(200, {"ok": True, "task": pub.resume(tid)})
+            except Exception as e:
+                self._json(409, {"ok": False, "error": str(e)})
+
         elif path == "/api/publish/retype":
             if not self._current_user():
                 self._json(401, {"ok": False, "error": "未登录"})
