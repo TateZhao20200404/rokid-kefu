@@ -1,0 +1,562 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Rokid · 发布</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: -apple-system, "Microsoft YaHei", "PingFang SC", sans-serif;
+      background: #f4f6fa; min-height: 100vh; display: flex; flex-direction: column; }
+    header { background: #0f1b2d; color: #fff; padding: 14px 22px;
+      display: flex; align-items: center; justify-content: space-between; }
+    header h1 { font-size: 16px; font-weight: 600; }
+    header .sub { font-size: 12px; color: #9aa5bd; margin-left: 10px; }
+    header .right { display: flex; gap: 10px; align-items: center; }
+    header a, header button { background: transparent; border: 1px solid #5a6a8c; color: #cdd6e8;
+      padding: 6px 14px; border-radius: 6px; cursor: pointer; font-size: 13px;
+      text-decoration: none; display: inline-block; }
+    header a:hover, header button:hover { background: #2a3550; }
+    main { flex: 1; padding: 22px; max-width: 1320px; width: 100%; margin: 0 auto; }
+
+    .grid3 { display: grid; grid-template-columns: 260px 1fr 1fr; gap: 14px; margin-bottom: 14px; }
+    @media (max-width: 1080px) { .grid3 { grid-template-columns: 1fr; } }
+    .card { background: #fff; border: 1px solid #e5e9f2; border-radius: 10px; }
+    .card .hd { padding: 12px 16px; border-bottom: 1px solid #eef1f6;
+      font-size: 13px; font-weight: 600; color: #0f1b2d; display: flex;
+      justify-content: space-between; align-items: center; }
+    .card .hd .tip { font-size: 12px; font-weight: 400; color: #8892a6; }
+    .card .bd { padding: 14px 16px; }
+
+    select, textarea, input[type=text] { width: 100%; border: 1px solid #d5dbe5; border-radius: 8px;
+      padding: 9px 11px; font-size: 13.5px; font-family: inherit; color: #0f1b2d; background: #fff; }
+    select:focus, textarea:focus, input[type=text]:focus { outline: none; border-color: #2563eb; }
+    textarea { resize: vertical; min-height: 96px; line-height: 1.6; }
+    .ph { font-size: 12px; color: #8892a6; margin-top: 8px; line-height: 1.7; }
+
+    .files { max-height: 232px; overflow: auto; }
+    .file { display: flex; align-items: center; gap: 9px; padding: 6px;
+      border-radius: 7px; cursor: pointer; font-size: 13.5px; }
+    .file:hover { background: #f5f9ff; }
+    .file input { margin: 0; }
+    .file .nm { flex: 1; word-break: break-all; }
+    .file .id { font-family: Consolas, Menlo, monospace; font-size: 11.5px; color: #9aa5bd; }
+    .file .th { width: 46px; height: 46px; border-radius: 6px; flex: 0 0 46px;
+      object-fit: cover; background: #eef2f9; border: 1px solid #e5e9f2; }
+    .file .th.none { display: flex; align-items: center; justify-content: center;
+      font-size: 10.5px; color: #b6c0d4; line-height: 1.1; text-align: center; }
+
+    .btn { border: none; border-radius: 7px; padding: 9px 18px; font-size: 13.5px;
+      cursor: pointer; background: #2563eb; color: #fff; }
+    .btn:hover { background: #1d4ed8; }
+    .btn:disabled { opacity: .5; cursor: not-allowed; }
+    .btn.ghost { background: #fff; color: #2563eb; border: 1px solid #2563eb; }
+    .btn.ghost:hover { background: #eef4ff; }
+    .btn.warn { background: #fff; color: #c2410c; border: 1px solid #fdba74; }
+    .btn.warn:hover { background: #fff7ed; }
+    .btn.gray { background: #fff; color: #64748b; border: 1px solid #d5dbe5; }
+    .btn.gray:hover { background: #f8fafc; }
+    .btn.big { padding: 11px 26px; font-size: 14.5px; font-weight: 600; }
+    .btn.danger { background: #dc2626; }
+    .btn.danger:hover { background: #b91c1c; }
+
+    .chips { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+    .chip { text-align: left; background: #f8fafd; border: 1px solid #e5e9f2; border-radius: 8px;
+      padding: 9px 11px; font-size: 13px; color: #334155; cursor: pointer; line-height: 1.55; }
+    .chip:hover { border-color: #2563eb; background: #f5f9ff; }
+    .chip i { font-style: normal; font-size: 11px; color: #64748b; background: #eef2f8; border-radius: 4px; padding: 1px 4px; }
+    .chip b { color: #1d4ed8; font-weight: 600; }
+
+    .sceneBox { margin-top: 10px; }
+    .sceneBox .scene { background: #f5f9ff; border: 1px solid #dbe6fb; border-radius: 8px;
+      padding: 10px 12px; font-size: 13px; color: #1e3a8a; line-height: 1.6; }
+    .sceneBox .scene b { color: #0f1b2d; }
+    .sceneBox .tags { margin-top: 6px; display: flex; flex-wrap: wrap; gap: 6px; }
+    .sceneBox .tag { background: #eef4ff; color: #2563eb; border-radius: 999px;
+      padding: 2px 9px; font-size: 11.5px; }
+
+    .actionbar { display: flex; align-items: center; gap: 12px; margin: 4px 0 16px; }
+    .actionbar .msg { font-size: 13px; color: #5b6b8c; }
+
+    .runbox { display: grid; grid-template-columns: 1fr 340px; gap: 16px; }
+    @media (max-width: 900px) { .runbox { grid-template-columns: 1fr; } }
+    .steps { list-style: none; }
+    .steps li { display: flex; gap: 10px; align-items: flex-start; padding: 8px 0;
+      font-size: 13.5px; color: #334155; border-bottom: 1px dashed #eef1f6; }
+    .steps li:last-child { border-bottom: none; }
+    .steps .ic { width: 18px; flex: none; text-align: center; font-size: 13px; }
+    .steps .lb { font-weight: 600; color: #0f1b2d; }
+    .steps .dt { font-size: 12px; color: #8892a6; margin-top: 2px; word-break: break-all; line-height: 1.6; }
+    .steps li.ok .ic { color: #16a34a; }
+    .steps li.fail .ic { color: #dc2626; }
+    .steps li.running .ic { color: #2563eb; }
+    .steps li.pending { color: #9aa5bd; }
+    .steps li.fail .lb { color: #b91c1c; }
+
+    .screen { background: #0f1b2d; border-radius: 10px; padding: 10px; }
+    .screen img { width: 100%; border-radius: 7px; display: block; background: #1e293b; min-height: 120px; }
+    .screen .meta { font-size: 11.5px; color: #9aa5bd; margin-top: 8px; text-align: center; }
+    .confirmbar { display: flex; gap: 9px; margin-top: 12px; flex-wrap: wrap; }
+
+    .err { background: #fef2f2; border: 1px solid #f5c2c2; color: #b91c1c;
+      padding: 10px 14px; border-radius: 8px; font-size: 13px; margin-bottom: 12px; }
+    .warnbox { background: #fffbeb; border: 1px solid #fde68a; color: #92400e;
+      padding: 10px 14px; border-radius: 8px; font-size: 13px; margin-bottom: 12px; line-height: 1.7; }
+    .okbox { background: #ecfdf5; border: 1px solid #a7f3d0; color: #065f46;
+      padding: 10px 14px; border-radius: 8px; font-size: 13px; margin-bottom: 12px; line-height: 1.7; }
+    .spin { display: inline-block; width: 13px; height: 13px; border: 2px solid #cdd6e8;
+      border-top-color: #2563eb; border-radius: 50%; animation: sp .8s linear infinite; }
+    @keyframes sp { to { transform: rotate(360deg); } }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid #eef1f6; vertical-align: top; }
+    th { background: #f8fafd; color: #5b6b8c; font-size: 12px; font-weight: 600; }
+    .mono { font-family: Consolas, Menlo, monospace; font-size: 12px; color: #6b7793; }
+    .empty { padding: 26px; text-align: center; color: #8892a6; font-size: 13px; }
+    .note { font-size: 12px; color: #8892a6; margin-top: 14px; line-height: 1.8; }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <header>
+    <div><h1>Rokid · 发布<span class="sub">TikTok 半自动发布 · 脚本准备到发布页，你按确认才发</span></h1></div>
+    <div class="right">
+      <a href="/">💬 工作答疑</a>
+      <a href="/support">🛍️ 客服</a>
+      <a href="/script">🗣️ 达人话术</a>
+      <a href="/cloud">📱 云手机</a>
+      <button id="logout">退出登录</button>
+    </div>
+  </header>
+
+  <main>
+    <div id="errBox"></div>
+
+    <div class="grid3">
+      <div class="card">
+        <div class="hd">选云机 <span class="tip" id="phoneTip">—</span></div>
+        <div class="bd">
+          <select id="phone"><option value="">读取中…</option></select>
+          <div class="ph">已关机的会自动开机（约 1～2 分钟）。同一时间只发布一条。</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="hd">选素材 <span class="tip" id="fileTip">—</span>
+          <button class="chip" id="posterBtn" style="margin-left:auto;padding:5px 10px;font-size:12.5px;" title="让云机逐条打开视频，取第一帧当封面">拍封面</button>
+        </div>
+        <div class="bd">
+          <div class="files" id="files"><div class="empty"><span class="spin"></span> 正在读取云盘…</div></div>
+          <div class="ph">列表来自团队云盘（视频文件）。选完后会自动下发到云机相机目录。
+            没有封面的点「拍封面」，要开机逐条拍，约 30 秒一条。</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="hd">文案 <span class="tip" id="capTip">—</span></div>
+        <div class="bd">
+          <textarea id="caption" placeholder="留空也行：脚本会在剪辑页看清视频画面，再按画面自动写一条。也可以自己写英文文案。"></textarea>
+          <div style="display:flex;gap:8px;margin-top:10px;">
+            <input type="text" id="product" placeholder="产品/卖点（可选，帮 AI 更准），例：桌面机器人，支持模块化拼装">
+            <button class="btn ghost" id="genBtn" style="white-space:nowrap;">AI 写 3 条</button>
+          </div>
+          <div class="chips" id="chips"></div>
+          <div class="sceneBox" id="sceneBox"></div>
+          <div class="ph">⚠️ 只支持英文和基本符号：emoji、£、中文传到云机会变乱码，脚本会自动转成 ASCII（£ → GBP）并在流程里告诉你替换了什么。</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="actionbar">
+      <button class="btn big" id="goBtn">准备发布</button>
+      <span class="msg" id="msg">选好机器、素材和文案，点这里让脚本走到发布页。</span>
+    </div>
+
+    <div class="card hidden" id="runCard" style="margin-bottom:16px;">
+      <div class="hd">
+        <span>发布进度 · <span class="mono" id="taskId">—</span></span>
+        <span class="tip" id="taskState">—</span>
+      </div>
+      <div class="bd">
+        <div id="banner"></div>
+        <div class="runbox">
+          <div>
+            <ul class="steps" id="steps"></ul>
+            <div class="confirmbar" id="bar"></div>
+          </div>
+          <div>
+            <div class="screen">
+              <img id="shot" alt="">
+              <div class="meta" id="shotMeta">等截图…</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="hd">最近发布记录 <span class="tip">点文案可直接填回上面</span></div>
+      <div class="bd" style="padding:0;">
+        <table>
+          <thead><tr><th>时间</th><th>云机</th><th>素材</th><th>文案</th><th>结果</th></tr></thead>
+          <tbody id="log"><tr><td colspan="5" class="empty">还没有记录</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="note">
+      流程固定为：开机 → 推送素材 → 打开 TikTok → 点 ＋ → 选最新视频 → 剪辑页<span class="mono">（在这里看清画面）</span> → 发布页 → 填文案 → <b>停住</b>。<br>
+      文案留空就会<b>按视频画面自动写</b>：剪辑页上的视频是全屏播放的，脚本抓 3 帧交给视觉模型，认出画面里在拍什么，再贴着画面写文案（认错或没网时退回按产品卖点写）。<br>
+      只有你点「确认发布」，脚本才会点 Post。任何一步失败都会停下来并把截图留在右边，不会自己重试。<br>
+      发布记录写在 <span class="mono">data/publish_log.jsonl</span>，截图和抽帧在 <span class="mono">data/publish_shots/</span>。
+    </div>
+  </main>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g,
+      (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+    let taskId = "";
+    let timer = null;
+    let shotTimer = null;
+    let lastShotTs = 0;
+    let stopped = false;
+
+    function showErr(m) { $("errBox").innerHTML = m ? `<div class="err">⚠️ ${esc(m)}</div>` : ""; }
+    function msg(m) { $("msg").textContent = m || ""; }
+
+    async function api(url, opts) {
+      const r = await fetch(url, Object.assign({ credentials: "same-origin" }, opts || {}));
+      if (r.status === 401) { location.href = "/login"; throw new Error("未登录"); }
+      let d = {};
+      try { d = await r.json(); } catch (e) {}
+      return { status: r.status, d };
+    }
+
+    // ---------- 云机 ----------
+    async function loadPhones() {
+      try {
+        const { d } = await api("/api/cloudphones");
+        const sel = $("phone");
+        if (!d.ok) { sel.innerHTML = `<option value="">读取失败</option>`; $("phoneTip").textContent = "—"; return; }
+        const ph = d.phones || [];
+        sel.innerHTML = ph.map((p) =>
+          `<option value="${esc(p.id)}">${esc(p.name)} · ${esc(p.status_text)} · ${esc(p.area || "")}</option>`
+        ).join("") || `<option value="">（没有云机）</option>`;
+        const run = ph.filter((p) => p.status === 1).length;
+        $("phoneTip").textContent = `${ph.length} 台 · 运行中 ${run}`;
+      } catch (e) { showErr(e.message); }
+    }
+
+    // ---------- 素材 ----------
+    let files = [];
+    let lastTask = null;
+    let posters = {};
+    async function loadPosters() {
+      try {
+        const { d } = await api("/api/publish/posters");
+        posters = (d && d.ok && d.posters) || {};
+      } catch (e) { posters = {}; }
+    }
+    async function loadFiles() {
+      $("files").innerHTML = `<div class="empty"><span class="spin"></span> 正在读取云盘…</div>`;
+      try {
+        const { d } = await api("/api/publish/files");
+        if (!d.ok) { $("files").innerHTML = `<div class="empty">${esc(d.error || "读取失败")}</div>`; return; }
+        files = d.files || [];
+        await loadPosters();
+        const miss = files.filter((f) => !posters[f.id]).length;
+        $("fileTip").textContent = `${files.length} 个视频`
+          + (miss ? ` · ${miss} 个还没封面` : " · 封面都在");
+        if (!files.length) { $("files").innerHTML = `<div class="empty">云盘里没有视频</div>`; return; }
+        $("files").innerHTML = files.map((f, i) => `
+          <label class="file">
+            <input type="radio" name="f" value="${esc(f.id)}" data-name="${esc(f.name)}" ${i === 0 ? "checked" : ""}>
+            ${posters[f.id]
+              ? `<img class="th" src="/api/publish/poster?id=${encodeURIComponent(f.id)}&v=${encodeURIComponent((posters[f.id] || {}).ts || "")}" alt="">`
+              : `<span class="th none">无<br>封面</span>`}
+            <span class="nm">${esc(f.name)}</span>
+            <span class="id">${esc(f.id)}</span>
+          </label>`).join("");
+      } catch (e) { $("files").innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
+    }
+
+    // 拍封面：让云机逐条把视频打开，取第一帧
+    $("posterBtn").onclick = async () => {
+      const ident = $("phone").value;
+      if (!ident) { showErr("先选云机（拍封面要用云机打开视频）"); return; }
+      const miss = files.filter((f) => !posters[f.id]).map((f) => f.id);
+      const ids = miss.length ? miss : files.map((f) => f.id);
+      if (!ids.length) { showErr("没有素材"); return; }
+      const b = $("posterBtn");
+      b.disabled = true; b.textContent = `拍封面 0/${ids.length}`;
+      showErr("");
+      let n = 0;
+      const tick = setInterval(() => { n = Math.min(n + 1, ids.length); b.textContent = `拍封面 ${n}/${ids.length}…`; }, 30000);
+      try {
+        const { d } = await api("/api/publish/posters", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ image_id: ident, file_ids: ids }),
+        });
+        const res = (d && d.result) || {};
+        const bad = Object.entries(res.failed || {});
+        await loadFiles();
+        if (!d.ok) showErr(d.error || "拍封面失败");
+        else if (bad.length) showErr(`拍了 ${(res.done || []).length} 个，${bad.length} 个没成功：${bad[0][1]}`);
+      } catch (e) { showErr(e.message); }
+      clearInterval(tick);
+      b.disabled = false; b.textContent = "拍封面";
+    };
+
+    // ---------- AI 文案 ----------
+    $("genBtn").onclick = async () => {
+      const product = $("product").value.trim();
+      if (!product) { showErr("先写点产品/卖点"); return; }
+      showErr("");
+      const b = $("genBtn");
+      b.disabled = true; b.textContent = "生成中…";
+      try {
+        const scene = (lastTask && lastTask.scene) || "";
+        const { d } = await api("/api/publish/caption", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ product, scene }),
+        });
+        if (!d.ok) { showErr(d.error || "生成失败"); return; }
+        const sc = d.scores || [];
+        $("chips").innerHTML = (d.captions || []).map((c, i) => {
+          const s = sc[i] && sc[i].score;
+          const title = (sc[i] && sc[i].why) || "点一下用这条";
+          return `<button class="chip" data-c="${esc(c)}" title="${esc(title)}">`
+            + (sc[i] && sc[i].tag ? `<i>${esc(sc[i].tag)}</i> ` : "") + (s ? `<b>${esc(String(s))}</b> ` : "") + esc(c) + `</button>`;
+        }).join("") || `<div class="chip">没生成出来，再试一次</div>`;
+      } catch (e) { showErr(e.message); }
+      finally { b.disabled = false; b.textContent = "AI 写 3 条"; }
+    };
+
+    document.addEventListener("click", (e) => {
+      const c = e.target.closest(".chip[data-c]");
+      if (c) { $("caption").value = c.dataset.c; $("capTip").textContent = c.dataset.c.length + " 字符"; }
+    });
+    $("caption").addEventListener("input", () => {
+      $("capTip").textContent = $("caption").value.length + " 字符";
+    });
+
+    // ---------- 准备发布 ----------
+    $("goBtn").onclick = async () => {
+      const phone = $("phone").value;
+      const pick = document.querySelector('input[name=f]:checked');
+      const caption = $("caption").value.trim();
+      if (!phone) { showErr("先选一台云机"); return; }
+      if (!pick) { showErr("先选一个素材"); return; }
+      showErr("");
+      $("goBtn").disabled = true;
+      msg("已下发，脚本正在跑…");
+      try {
+        const { d, status } = await api("/api/publish/prepare", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            image_id: phone, file_id: pick.value, file_name: pick.dataset.name, caption,
+          }),
+        });
+        if (!d.ok) { showErr(d.error || "准备失败"); $("goBtn").disabled = false; msg(""); return; }
+        taskId = d.task.id;
+        stopped = false;
+        $("runCard").classList.remove("hidden");
+        render(d.task);
+        startPoll();
+        $("runCard").scrollIntoView({ behavior: "smooth", block: "start" });
+      } catch (e) { showErr(e.message); $("goBtn").disabled = false; }
+    };
+    // ---------- 状态轮询 ----------
+    function startPoll() {
+      clearInterval(timer);
+      timer = setInterval(poll, 2500);
+      poll();
+    }
+    async function poll() {
+      if (!taskId) return;
+      try {
+        const { d } = await api("/api/publish/status?task=" + encodeURIComponent(taskId));
+        if (!d.ok) { if (d.error) showErr(d.error); return; }
+        render(d.task);
+        if (!["running", "ready", "posting"].includes(d.task.state)) {
+          clearInterval(timer); timer = null;
+          $("goBtn").disabled = false;
+          loadPhones();
+          loadLog();
+        }
+      } catch (e) { /* 网络抖一下不打断 */ }
+    }
+
+    const STATE_TEXT = { running: "执行中", ready: "等你确认", posting: "正在发布", posted: "已发布", failed: "失败", canceled: "已取消", interrupted: "被中断", unverified: "已点发布 · 未核实" };
+    const ICON = { ok: "✓", fail: "✕", running: "◐", pending: "○" };
+
+    function render(t) {
+      lastTask = t;
+      $("taskId").textContent = t.id;
+      $("taskState").textContent = STATE_TEXT[t.state] || t.state;
+      $("steps").innerHTML = (t.steps || []).map((s) => `
+        <li class="${esc(s.state)}">
+          <span class="ic">${ICON[s.state] || "○"}</span>
+          <span><span class="lb">${esc(s.label)}</span>${s.detail ? `<div class="dt">${esc(s.detail)}</div>` : ""}</span>
+        </li>`).join("");
+
+      // 画面识别结果
+      const sb = $("sceneBox");
+      if (t.scene || (t.scene_tags || []).length) {
+        const tags = (t.scene_tags || []).map((x) => `<span class="tag">${esc(x)}</span>`).join("");
+        const sc = t.scores || [];
+        const sug = (t.suggestions || []).length
+          ? `<div class="chips">${t.suggestions.map((c, i) => {
+              const s = sc[i] && sc[i].score;
+              const tg = sc[i] && sc[i].tag ? `<i>${esc(sc[i].tag)}</i> ` : "";
+              const label = tg + (s ? `<b>${esc(String(s))}</b> ` : "") + esc(c);
+              const title = sc[i] && sc[i].why ? sc[i].why : "点一下用这条";
+              return `<button class="chip" data-c="${esc(c)}" title="${esc(title)}">${label}</button>`;
+            }).join("")}</div>`
+          : "";
+        sb.innerHTML = `<div class="scene">🔍 <b>画面里是</b>${esc(t.scene || "—")}
+          ${tags ? `<div class="tags">${tags}</div>` : ""}</div>${sug}`;
+        if (t.caption_auto && !$("caption").value.trim() && t.caption) {
+          $("caption").value = t.caption;
+          $("capTip").textContent = t.caption.length + " 字符（按画面自动写的，可改）";
+        }
+      } else if (sb.innerHTML) {
+        sb.innerHTML = "";
+      }
+
+      let banner = "";      if (t.state === "failed") banner = `<div class="err">⚠️ ${esc(t.error || "失败")}</div>`;
+      else if (t.state === "interrupted") banner = `<div class="warnbox">⏸ 这条在「${esc((t.steps || []).filter((s) => s.state === "running").map((s) => s.label).join("、") || "执行中")}」这一步被进程重启打断了，线程已经没了。云机可能还停在 TikTok 里，点下面「重跑这条」从头再来，或先看一眼实时画面。</div>`;
+      else if (t.state === "unverified") banner = `<div class="warnbox">❓ 上次点完 Post 后进程断了，没法确认是否真的发出。去账号 Profile 看一眼最新视频：有就手动记一下，没有再重发。${t.error ? "<br>" + esc(t.error) : ""}</div>`;
+      else if (t.state === "ready") banner = `<div class="okbox">✅ 已停在发布页。看一眼右边的实时画面 —— 文案、封面、音乐、隐私都对的话，点「确认发布」。</div>`;
+      else if (t.state === "posted") banner = `<div class="okbox">🚀 ${esc(t.verdict || "已点发布")}</div>`;
+      else if (t.state === "canceled") banner = `<div class="warnbox">已取消，脚本退回桌面，没有发布任何内容。</div>`;
+      else if (t.caption_ok === false) banner = `<div class="warnbox">⚠️ 文案回读和输入不一致（输入法可能插了空格）：<br>填的：${esc(t.caption)}<br>实际：${esc(t.caption_actual || "空")}<br>可以点「重新填文案」改一次。</div>`;
+      $("banner").innerHTML = banner;
+
+      const btns = [];
+      if (t.state === "ready") {
+        btns.push(`<button class="btn" id="okBtn">确认发布</button>`);
+        btns.push(`<button class="btn ghost" id="retypeBtn">重新填文案</button>`);
+        btns.push(`<button class="btn gray" id="cancelBtn">取消</button>`);
+      } else if (t.state === "interrupted") {
+        btns.push(`<button class="btn" id="resumeBtn">重跑这条</button>`);
+      } else if (t.state === "running" || t.state === "posting") {
+        btns.push(`<button class="btn gray" id="cancelBtn">取消</button>`);
+      }
+      $("bar").innerHTML = btns.join("");
+      wire(t);
+
+      if (t.has_screen && t.screen_ts !== lastShotTs) {
+        lastShotTs = t.screen_ts;
+        $("shot").src = "/api/publish/screen?task=" + encodeURIComponent(t.id) + "&t=" + Math.round(t.screen_ts);
+        $("shotMeta").textContent = "前台：" + (t.current_app || "未知") + "　更新：" + new Date().toLocaleTimeString("zh-CN");
+      }
+      if (t.state === "ready" || t.state === "running") {
+        clearInterval(shotTimer);
+        shotTimer = setInterval(() => {
+          if (!$("shot").src) return;
+          $("shot").src = "/api/publish/screen?task=" + encodeURIComponent(taskId) + "&t=" + Date.now();
+        }, 8000);
+      } else {
+        clearInterval(shotTimer); shotTimer = null;
+      }
+    }
+
+    function wire(t) {
+      const rs = $("resumeBtn");
+      if (rs) rs.onclick = async () => {
+        if (!confirm("这条上次被进程重启打断了。重跑会从第一步开始，第二次推送同一条素材不会重复发。")) return;
+        rs.disabled = true;
+        try {
+          const { d } = await api("/api/publish/resume", {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ task: taskId }),
+          });
+          if (!d.ok) { showErr(d.error || "重跑失败"); rs.disabled = false; }
+          else { lastShotTs = 0; startPoll(); render(d.task); }
+        } catch (e) { showErr(e.message); rs.disabled = false; }
+      };
+      const ok = $("okBtn");
+      if (ok) ok.onclick = async () => {
+        if (!confirm("确认发布这条到 TikTok？\n这条会真实发出，账号所有人都能看到。")) return;
+        ok.disabled = true;
+        try {
+          const { d } = await api("/api/publish/confirm", {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ task: taskId }),
+          });
+          if (!d.ok) { showErr(d.error || "确认失败"); ok.disabled = false; }
+        } catch (e) { showErr(e.message); ok.disabled = false; }
+      };
+      const rt = $("retypeBtn");
+      if (rt) rt.onclick = async () => {
+        const cur = $("caption").value.trim() || t.caption || "";
+        const v = prompt("重新填一次文案（会先清空输入框）：", cur);
+        if (v == null) return;
+        if (!v.trim()) { showErr("文案不能为空"); return; }
+        rt.disabled = true;
+        try {
+          const { d } = await api("/api/publish/retype", {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ task: taskId, caption: v.trim() }),
+          });
+          if (!d.ok) showErr(d.error || "重填失败"); else { $("caption").value = v.trim(); lastShotTs = 0; render(d.task); }
+        } catch (e) { showErr(e.message); }
+        finally { rt.disabled = false; }
+      };
+      const cb = $("cancelBtn");
+      if (cb) cb.onclick = async () => {
+        if (!confirm("取消这次发布？脚本会退回桌面，不会发任何内容。")) return;
+        cb.disabled = true;
+        try {
+          const { d } = await api("/api/publish/cancel", {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ task: taskId }),
+          });
+          if (!d.ok) showErr(d.error || "取消失败"); else render(d.task);
+        } catch (e) { showErr(e.message); }
+      };
+    }
+
+    // ---------- 历史记录 ----------
+    async function loadLog() {
+      try {
+        const { d } = await api("/api/publish/log");
+        const rows = d.log || [];
+        if (!rows.length) { $("log").innerHTML = `<tr><td colspan="5" class="empty">还没有记录</td></tr>`; return; }
+        $("log").innerHTML = rows.map((r) => `
+          <tr>
+            <td class="mono">${esc(r.ts || "")}</td>
+            <td>${esc(r.phone_name || r.image_id || "")}</td>
+            <td>${esc(r.file_name || r.file_id || "")}</td>
+            <td><button class="chip" style="padding:6px 8px;font-size:12.5px;" data-c="${esc(r.caption || "")}">${esc(r.caption || "（空）")}</button></td>
+            <td>${esc(r.state === "failed" ? ("失败：" + (r.error || "")) : (r.verdict || "已发布"))}</td>
+          </tr>`).join("");
+      } catch (e) { /* ignore */ }
+    }
+
+    $("logout").onclick = async () => {
+      await fetch("/api/logout", { method: "POST", credentials: "same-origin" });
+      location.href = "/login";
+    };
+
+    // ---------- 启动 ----------
+    (async () => {
+      await loadPhones();
+      await loadFiles();
+      loadLog();
+      try {
+        const { d } = await api("/api/publish/status");
+        if (d.ok && d.active) {
+          taskId = d.active.id;
+          $("runCard").classList.remove("hidden");
+          $("goBtn").disabled = true;
+          render(d.active);
+          startPoll();
+        }
+      } catch (e) {}
+    })();
+  </script>
+</body>
+</html>
