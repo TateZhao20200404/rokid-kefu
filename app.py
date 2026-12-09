@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-Rokid 法国达人客服 · 本地版（答疑 + 话术生成 + 话术库）
+Cross-Border Business Support · 本地版（答疑 + 话术生成 + 话术库）
 纯 Python 标准库实现，零第三方依赖。
 
 运行：
@@ -69,6 +69,13 @@ EMBEDDING_MODEL = os.environ.get("EMBEDDING_MODEL", "BAAI/bge-m3")
 VISION_API_KEY = os.environ.get("VISION_API_KEY", "") or EMBEDDING_API_KEY
 VISION_BASE = (os.environ.get("VISION_BASE", "") or EMBEDDING_BASE).rstrip("/")
 VISION_MODEL = os.environ.get("VISION_MODEL", "Qwen/Qwen3-VL-32B-Instruct")
+# 跨境业务资料：品牌、产品与支持页面均由部署者配置，不绑定特定品牌。
+PRODUCT_NAME = os.environ.get("PRODUCT_NAME", "当前产品")
+PRODUCT_URL_GB = os.environ.get("PRODUCT_URL_GB", "").strip()
+PRODUCT_URL_FR = os.environ.get("PRODUCT_URL_FR", "").strip()
+SUPPORT_URL_GB = os.environ.get("SUPPORT_URL_GB", "").strip()
+SUPPORT_URL_FR = os.environ.get("SUPPORT_URL_FR", "").strip()
+
 # 公开版本不提供默认登录凭据。启动前必须在 .env 或环境变量中设置。
 ADMIN_USER = os.environ.get("ADMIN_USER", "")
 ADMIN_PASS = os.environ.get("ADMIN_PASS", "")
@@ -790,7 +797,7 @@ def parse_conversation(text):
     """把一段与达人之前的对话，整理成一条跟进记录（场景 + 法文 + 中文）。"""
     scenarios = " / ".join(sorted(SCENARIOS.keys()))
     system = (
-        "你是 Rokid 达人合作团队的助手。把下面这段与达人之前的对话，整理成一条「三语」跟进记录（法文 + 英文 + 中文三段都必须有内容，缺一不可）。"
+        "你是跨境品牌达人合作团队的助手。把下面这段与达人之前的对话，整理成一条「三语」跟进记录（法文 + 英文 + 中文三段都必须有内容，缺一不可）。"
         "【场景】请从这些场景里选最接近的一个，只能选一个，找不到就写「其他」：" + scenarios + "。\n"
         "输出格式（严格遵守，只输出四部分，不要多余解释）：\n"
         "【场景】\n<场景名>\n"
@@ -920,27 +927,24 @@ def parse_script_output(text):
 
 
 def _country_links(country):
-    """根据客户国家返回 (who, channels, rx_page, product_link, country_note)。"""
+    """根据客户国家返回可配置的渠道与支持链接，不绑定具体品牌。"""
     country = (country or "auto").strip().lower()
     if country not in ("fr", "gb", "auto"):
         country = "auto"
+    gb_product = PRODUCT_URL_GB or "未配置，请依据知识库或人工提供"
+    fr_product = PRODUCT_URL_FR or "未配置，请依据知识库或人工提供"
+    gb_support = SUPPORT_URL_GB or "未配置，请依据知识库或人工提供"
+    fr_support = SUPPORT_URL_FR or "未配置，请依据知识库或人工提供"
     if country == "gb":
-        return ("英国",
-                "官方站点 gb.rokid.com、TikTok Shop 英国",
-                "gb.rokid.com/products/rokid-glasses-prescription-frames",
-                "gb.rokid.com/products/rokid-glasses-with-display",
-                "英国（用英语回复，链接用 gb.rokid.com）")
+        return ("英国", "品牌官方站点、TikTok Shop 英国或实际购买渠道",
+                gb_support, gb_product, "英国（用英语回复，使用已配置的英国页面）")
     if country == "fr":
-        return ("法国",
-                "官方站点 fr.rokid.com、TikTok Shop 法国",
-                "fr.rokid.com/en/products/rokid-glasses-prescription-frames",
-                "fr.rokid.com/products/rokid-glasses",
-                "法国（用法语回复，链接用 fr.rokid.com）")
-    return ("法国与英国",
-            "官方站点（法国 fr.rokid.com / 英国 gb.rokid.com）、TikTok Shop（法国/英国）",
-            "法国 fr.rokid.com/en/products/rokid-glasses-prescription-frames；英国 gb.rokid.com/products/rokid-glasses-prescription-frames",
-            "法国 fr.rokid.com/products/rokid-glasses；英国 gb.rokid.com/products/rokid-glasses-with-display",
-            "根据顾客语言判断（法语→法国 fr.rokid.com，英语→英国 gb.rokid.com；不确定按法国处理）")
+        return ("法国", "品牌官方站点、TikTok Shop 法国或实际购买渠道",
+                fr_support, fr_product, "法国（用法语回复，使用已配置的法国页面）")
+    return ("法国与英国", "品牌官方站点、TikTok Shop 或实际购买渠道",
+            f"法国 {fr_support}；英国 {gb_support}",
+            f"法国 {fr_product}；英国 {gb_product}",
+            "根据顾客语言与订单渠道判断；无法确定时先人工核实")
 
 
 def check_redlines(text, side="influencer"):
@@ -948,7 +952,7 @@ def check_redlines(text, side="influencer"):
     返回命中项列表，空列表表示通过。"""
     text = text or ""
     hits = []
-    if re.search(r"699\s*€|€\s*699|699\s*euros|699\s*欧元", text, re.I):
+    if re.search(r"(?:€|£|\$)\s*\d+(?:[.,]\d+)?|\d+(?:[.,]\d+)?\s*(?:€|£|\$|euros?|pounds?|欧元|英镑|美元)", text, re.I):
         hits.append("写死了具体价格（价格应以产品链接为准）")
     if side == "influencer":
         if re.search(r"免费试用|essai\s*gratuit|free\s*trial", text, re.I):
@@ -970,26 +974,26 @@ def call_consumer_script(scenario, extra, sources, customer=None, history=None, 
         for i, s in enumerate(sources)
     )
     system = (
-        f"你是 Rokid {who}客服专员，负责回答终端消费者关于 Rokid Glasses RV101 的售前/售后问题。"
+        f"你是跨境品牌 {who}客服专员，负责回答终端消费者关于 {PRODUCT_NAME} 的售前/售后问题。"
         "你的职责：先推理出最合适的回复策略，再输出三语回复（法文 / 英文 / 中文对照）。"
         "这与「达人合作」完全不同——面对的是普通消费者，不涉及任何商务合作政策。\n"
         "\n"
         "【对外人设】\n"
         "专业、友好、耐心、真诚：把顾客当人，先理解诉求再回答，不推销、不敷衍、不居高临下。\n"
         "\n"
-        "【产品事实（只讲这些，不夸大、不编造）】\n"
-        f"- 客户国家：{country_note}。\n"
-        "- 产品：Rokid Glasses RV101，价格以产品链接为准。\n"
+        "【产品与业务事实（只讲已确认的信息，不夸大、不编造）】\n"
+        f"- 客户国家或市场：{country_note}。\n"
+        f"- 当前产品：{PRODUCT_NAME}，价格以实际产品页面为准。\n"
         f"- 主产品页：{product_link}。\n"
-        "- 已确认功能：实时翻译字幕（sous-titres / traduction en temps réel）、提词器（téléprompteur）、第一视角拍摄（vidéo à la première personne）、AI 问答（questions-réponses IA）、导航提示（indications de navigation）。翻译准确率不夸大，实际效果以销售版本实测为准。\n"
+        "- 功能、参数、库存与适用范围只能依据下方知识库原文；知识库未确认的信息不得补写。\n"
         f"- 渠道：{channels}。\n"
-        f"- 处方镜框页：{rx_page}。\n"
+        f"- 支持或服务页面：{rx_page}。\n"
         "\n"
         "【话术风格（正式、专业、自然、去 AI 味）】\n"
         "- 全程用 vous（法文）/ you（英文），写完整规范的句子。\n"
         "- 句子自然、有变化，避免 AI 高频连接词（法文：Concrètement / Par ailleurs / De plus / Enfin / En outre / De surcroît / En définitive / En somme / il est important de noter que 等；英文：Moreover / Furthermore / Additionally / Notably / It's worth noting that / It is important to note that 等）和口语化表达（Du coup / Ça vous dirait 等）。\n"
         "- 别用营销词（innovation、révolutionnaire、notre produit、fluide、intuitif、immersif、à la pointe de la technologie 等），客观克制。\n"
-        "- 用具体细节代替泛泛形容词：能说「Rokid Glasses RV101」「la fonction sous-titres」「votre commande」就不说「notre excellent produit」「une expérience exceptionnelle」；形容词必须有具体事实支撑，否则删掉或换成事实。\n"
+        "- 用具体细节代替泛泛形容词：能说「具体产品型号」「具体功能」「votre commande」就不说「notre excellent produit」「une expérience exceptionnelle」；形容词必须有具体事实支撑，否则删掉或换成事实。\n"
         "- 拟人化、有温度：像一位真诚耐心的客服在回复——先理解并回应顾客最具体的诉求，再给解决方案；用自然过渡衔接，不机械「第一/第二/第三」罗列；真诚但不煽情、不敷衍。\n"
         "- 避免舞台化表达与重述结尾：不用「Ce n'est pas X, c'est Y」「Ce qui compte, c'est…」「La bonne nouvelle : …」「In summary」「To conclude」这类对比/停顿式强调，不在回复末尾用「En résumé」「Pour conclure」总结——说完最后一件具体的事就自然收尾。\n"
         "- 承诺与条件平铺直叙、语气确定（nous vous confirmerons / cela dépend de…），不堆「il est important de noter que」这类虚词；不确定的政策就说「以平台政策为准，我会帮您核实」，不编造具体数字。\n"
@@ -997,7 +1001,7 @@ def call_consumer_script(scenario, extra, sources, customer=None, history=None, 
         "- 顾客问价就引导查看产品链接、以链接当前标价为准，不要回避也不写死具体数字；这是售前正常信息（与达人首联「不主动提价」不同）。\n"
         "\n"
         "【政策红线（铁律）】\n"
-        "- 退换货、保修、物流时效、配镜可行性等「具体政策/数字」，一律以购买平台（TikTok Shop / 官方站点）实际条款为准；不确定时只说「以平台政策为准，我会帮您核实」，绝不编造具体天数/条件/价格。\n"
+        "- 退换货、保修、物流时效、产品使用条件等「具体政策/数字」，一律以购买平台（TikTok Shop / 官方站点）实际条款为准；不确定时只说「以平台政策为准，我会帮您核实」，绝不编造具体天数/条件/价格。\n"
         "- 不代下单、不索要顾客支付信息、不承诺无法兑现的退款/换货。\n"
         "- 不点评非官方渠道，不贬低其他品牌。\n"
         "- 只讲已确认功能，不承诺知识库里没有的功能。\n"
@@ -1040,11 +1044,11 @@ def call_consumer_chat(question, sources, country="auto"):
         for i, s in enumerate(sources)
     )
     system = (
-        f"你是 Rokid {who}客服专员，负责回答终端消费者关于 Rokid Glasses RV101 的售前/售后问题。"
+        f"你是跨境品牌 {who}客服专员，负责回答终端消费者关于 {PRODUCT_NAME} 的售前/售后问题。"
         "面对普通消费者，不涉及任何商务合作政策。\n"
         "要求：专业、友好、耐心、自然、去 AI 味（避免 Moreover / Furthermore / Additionally / Notably / Concrètement / Par ailleurs / De plus 等 AI 高频词，不用「Ce qui compte, c'est…」「In summary」这类舞台化/总结式表达，用具体细节代替泛泛形容词）；全程 vous（法文）/ you（英文）。\n"
-        f"产品事实：Rokid Glasses RV101，价格以产品链接为准；已确认功能=实时翻译字幕、提词器、第一视角拍摄、AI 问答、导航提示（翻译准确率不夸大，以销售版本实测为准）；客户国家={country_note}；渠道={channels}；主产品页={product_link}；处方镜框页={rx_page}。\n"
-        "政策红线：退换货/保修/物流时效/配镜等具体政策与数字，一律以平台实际条款为准，不确定时只说「以平台政策为准，我会帮您核实」，绝不编造；不代下单、不索要支付信息、不承诺无法兑现的退款。\n"
+        f"产品事实：当前产品={PRODUCT_NAME}，价格以实际产品页面为准；功能、参数、库存与适用范围只能依据知识库原文，未确认的信息不得补写；客户国家={country_note}；渠道={channels}；主产品页={product_link}；支持或服务页面={rx_page}。\n"
+        "政策红线：退换货/保修/物流时效/使用条件等具体政策与数字，一律以平台实际条款为准，不确定时只说「以平台政策为准，我会帮您核实」，绝不编造；不代下单、不索要支付信息、不承诺无法兑现的退款。\n"
         "顾客问价引导查看产品链接、以链接当前标价为准，不回避、不写死具体数字。只讲已确认功能，不夸大、不编造。\n"
         "只基于知识库原文回答，查不到就直说「我需要帮您进一步核实」，不要硬编。\n"
         "\n"
@@ -1840,7 +1844,7 @@ class Handler(BaseHTTPRequestHandler):
             qid = uuid.uuid4().hex
             user = self._current_user()
             q1 = f"{scenario} 达人合作 话术" + (f" {note}" if note else "") + (f" {extra}" if extra else "")
-            q2 = "产品功能 价格 配镜 处方镜片 续航 充电 物流 退换货 保修 售后政策"
+            q2 = "产品功能 价格 使用方法 库存 物流 退换货 保修 售后政策"
             sources = retrieve_multi([q1, q2], top_k_each=6, total=12)
             _tmpl = SCENARIOS.get(scenario) or []
             template = _tmpl[0] if _tmpl else {}
@@ -2465,7 +2469,7 @@ def main():
     load_customers()
     port = int(os.environ.get("PORT", "5000"))
     host = os.environ.get("HOST", "127.0.0.1")
-    print(f"Rokid 法国达人客服已启动：http://{host}:{port}  （知识库 {len(KB)} 个片段、"
+    print(f"Cross-Border Business Support 已启动：http://{host}:{port}  （知识库 {len(KB)} 个片段、"
           f"{len(SCENARIOS)} 个话术场景，检索={_retrieval_mode()}，"
           f"DeepSeek Key {'已配置' if DEEPSEEK_API_KEY else '未配置（走话术手册模板回退）'}）")
     while True:

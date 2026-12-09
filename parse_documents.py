@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""把 My_shared_link 里的 Rokid 原始资料批量解析成结构化 md，喂给现有检索（kb/*.md）。
+"""把 My_shared_link 里已获授权的业务资料批量解析成结构化 md，喂给现有检索（kb/*.md）。
 文本类(pdf/docx/pptx/xlsx/html)解析，视频(mp4)/图片(jpg/png)跳过。
 """
 import sys
